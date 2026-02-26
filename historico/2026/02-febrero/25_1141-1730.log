@@ -1,0 +1,85 @@
+Sesión auto-asignación
+Inicio: 25/02/2026 11:41:01
+Fin:    25/02/2026 17:30:22
+============================================================
+
+[11:41:01] Auto-asignación ACTIVADA
+[11:49:31] Ciclo: 1 tickets → 1 grupo(s) | Hoy: luis.albarran=0(0✓), luis.ramos=0(0✓), juanramon.gonzalez=0(0✓), hugo.cisneros=0(0✓) | Pendientes: luis.albarran=10, luis.ramos=16, juanramon.gonzalez=12, hugo.cisneros=0
+[11:49:31] 📋 Roles activos: luis.albarran=AM
+[11:49:31] ⚠ Pendientes altos (≥5): luis.albarran, luis.ramos, juanramon.gonzalez
+[11:49:31] [MEDIUM] 1 ticket(s) (8516) → hugo.cisneros (hoy: 1, pendientes: 1) | Nº: 2026022599000851
+[11:49:31] Ciclo completado: 1 ticket(s) asignados
+[12:07:09] Ciclo: 1 tickets → 1 grupo(s) | Hoy: luis.albarran=0(0✓), luis.ramos=0(0✓), juanramon.gonzalez=0(0✓), hugo.cisneros=1(1✓) | Pendientes: luis.albarran=10, luis.ramos=6, juanramon.gonzalez=12, hugo.cisneros=0
+[12:07:09] 📋 Roles activos: luis.albarran=AM
+[12:07:09] ⚠ luis.albarran tiene 8 ticket(s) estancado(s) (>4h sin resolver)
+[12:07:09] ⚠ luis.ramos tiene 1 ticket(s) estancado(s) (>4h sin resolver)
+[12:07:09] ⚠ juanramon.gonzalez tiene 7 ticket(s) estancado(s) (>4h sin resolver)
+[12:07:09] ⚠ Pendientes altos (≥5): luis.albarran, luis.ramos, juanramon.gonzalez
+[12:07:09] [HIGH] 1 ticket(s) (15394) → luis.ramos (hoy: 1, pendientes: 7) | Nº: 2026022599000903
+[12:07:11] Ciclo completado: 1 ticket(s) asignados
+[13:15:09] Ciclo: 1 tickets → 1 grupo(s) | Hoy: luis.albarran=0(0✓), luis.ramos=1(0✓), juanramon.gonzalez=0(0✓), hugo.cisneros=1(1✓) | Pendientes: luis.albarran=1, luis.ramos=7, juanramon.gonzalez=12, hugo.cisneros=0
+[13:15:09] 📋 Roles activos: luis.albarran=AM
+[13:15:09] ⚠ luis.albarran tiene 1 ticket(s) estancado(s) (>4h sin resolver)
+[13:15:09] ⚠ luis.ramos tiene 1 ticket(s) estancado(s) (>4h sin resolver)
+[13:15:09] ⚠ juanramon.gonzalez tiene 9 ticket(s) estancado(s) (>4h sin resolver)
+[13:15:09] ⚠ Pendientes altos (≥5): luis.ramos, juanramon.gonzalez
+[13:15:10] [HIGH] 1 ticket(s) (1706) → juanramon.gonzalez (hoy: 1, pendientes: 13) | Nº: 2026022599001001
+[13:15:11] Ciclo completado: 1 ticket(s) asignados
+[14:17:49] Ciclo: 1 tickets → 1 grupo(s) | Hoy: luis.albarran=0(0✓), luis.ramos=1(0✓), juanramon.gonzalez=1(1✓), hugo.cisneros=1(1✓) | Pendientes: luis.albarran=1, luis.ramos=7, juanramon.gonzalez=12, hugo.cisneros=0
+[14:17:49] 📋 Roles activos: luis.albarran=AM
+[14:17:49] ⚠ luis.albarran tiene 1 ticket(s) estancado(s) (>4h sin resolver)
+[14:17:49] ⚠ luis.ramos tiene 1 ticket(s) estancado(s) (>4h sin resolver)
+[14:17:49] ⚠ juanramon.gonzalez tiene 9 ticket(s) estancado(s) (>4h sin resolver)
+[14:17:49] ⚠ Pendientes altos (≥5): luis.ramos, juanramon.gonzalez
+[14:17:50] [MEDIUM] 1 ticket(s) (1706) → hugo.cisneros (hoy: 2, pendientes: 1) | Nº: 2026022599001037
+[14:17:50] Ciclo completado: 1 ticket(s) asignados
+[15:44:59] Ciclo: 4 tickets → 4 grupo(s) | Hoy: luis.albarran=0(0✓), luis.ramos=1(1✓), juanramon.gonzalez=1(1✓), hugo.cisneros=2(2✓) | Pendientes: luis.albarran=0, luis.ramos=6, juanramon.gonzalez=12, hugo.cisneros=0
+[15:44:59] 📋 Roles activos: luis.albarran=AM
+[15:44:59] ⚠ luis.ramos tiene 2 ticket(s) estancado(s) (>4h sin resolver)
+[15:44:59] ⚠ juanramon.gonzalez tiene 12 ticket(s) estancado(s) (>4h sin resolver)
+[15:44:59] ⚠ Pendientes altos (≥5): luis.ramos, juanramon.gonzalez
+[15:44:59] [HIGH] 1 ticket(s) (1706) → luis.ramos (hoy: 2, pendientes: 7) | Nº: 2026022599001126
+[15:45:01] [MEDIUM] 1 ticket(s) (1706) → juanramon.gonzalez (hoy: 2, pendientes: 13) | Nº: 2026022599001135
+[15:45:01] [MEDIUM] 1 ticket(s) (15394) → hugo.cisneros (hoy: 3, pendientes: 1) | Nº: 2026022599001117
+[15:45:02] [MEDIUM] 1 ticket(s) (8516) → luis.ramos (hoy: 3, pendientes: 8) | Nº: 2026022599001091
+[15:45:02] Ciclo completado: 4 ticket(s) asignados
+[15:55:07] Ciclo: 1 tickets → 1 grupo(s) | Hoy: luis.albarran=0(0✓), luis.ramos=3(1✓), juanramon.gonzalez=2(1✓), hugo.cisneros=3(2✓) | Pendientes: luis.albarran=0, luis.ramos=8, juanramon.gonzalez=13, hugo.cisneros=1
+[15:55:07] 📋 Roles activos: luis.albarran=AM
+[15:55:07] ⚠ luis.ramos tiene 2 ticket(s) estancado(s) (>4h sin resolver)
+[15:55:07] ⚠ juanramon.gonzalez tiene 12 ticket(s) estancado(s) (>4h sin resolver)
+[15:55:07] ⚠ Pendientes altos (≥5): luis.ramos, juanramon.gonzalez
+[15:55:08] [MEDIUM] 1 ticket(s) (1706) → juanramon.gonzalez (hoy: 3, pendientes: 14) | Nº: 2026022599001171
+[15:55:08] Ciclo completado: 1 ticket(s) asignados
+[16:35:24] Ciclo: 1 tickets → 1 grupo(s) | Hoy: luis.albarran=0(0✓), luis.ramos=3(1✓), juanramon.gonzalez=3(1✓), hugo.cisneros=3(3✓) | Pendientes: luis.albarran=0, luis.ramos=7, juanramon.gonzalez=14, hugo.cisneros=0
+[16:35:24] 📋 Roles activos: luis.albarran=AM
+[16:35:24] ⚠ luis.ramos tiene 2 ticket(s) estancado(s) (>4h sin resolver)
+[16:35:24] ⚠ juanramon.gonzalez tiene 12 ticket(s) estancado(s) (>4h sin resolver)
+[16:35:24] ⚠ Pendientes altos (≥5): luis.ramos, juanramon.gonzalez
+[16:35:24] [MEDIUM] 1 ticket(s) (1706) → luis.albarran (hoy: 1, pendientes: 1) | Nº: 2026022599001224
+[16:35:24] Ciclo completado: 1 ticket(s) asignados
+[16:43:28] Ciclo: 1 tickets → 1 grupo(s) | Hoy: luis.albarran=1(0✓), luis.ramos=3(1✓), juanramon.gonzalez=3(1✓), hugo.cisneros=3(3✓) | Pendientes: luis.albarran=1, luis.ramos=7, juanramon.gonzalez=14, hugo.cisneros=0
+[16:43:28] 📋 Roles activos: luis.albarran=AM
+[16:43:28] ⚠ luis.ramos tiene 2 ticket(s) estancado(s) (>4h sin resolver)
+[16:43:28] ⚠ juanramon.gonzalez tiene 12 ticket(s) estancado(s) (>4h sin resolver)
+[16:43:28] ⚠ Pendientes altos (≥5): luis.ramos, juanramon.gonzalez
+[16:43:29] [MEDIUM] 1 ticket(s) (8516) → hugo.cisneros (hoy: 4, pendientes: 1) | Nº: 2026022599001242
+[16:43:29] Ciclo completado: 1 ticket(s) asignados
+[17:03:07] Ciclo: 1 tickets → 1 grupo(s) | Hoy: luis.albarran=1(0✓), luis.ramos=3(3✓), juanramon.gonzalez=3(1✓), hugo.cisneros=4(3✓) | Pendientes: luis.albarran=1, luis.ramos=3, juanramon.gonzalez=12, hugo.cisneros=1
+[17:03:07] 📋 Roles activos: luis.albarran=AM
+[17:03:07] ⚠ juanramon.gonzalez tiene 10 ticket(s) estancado(s) (>4h sin resolver)
+[17:03:07] ⚠ Pendientes altos (≥5): juanramon.gonzalez
+[17:03:07] [MEDIUM] 1 ticket(s) (1706) → luis.ramos (hoy: 4, pendientes: 4) | Nº: 2026022599001288
+[17:03:07] Ciclo completado: 1 ticket(s) asignados
+[17:19:14] Ciclo: 1 tickets → 1 grupo(s) | Hoy: luis.albarran=1(0✓), luis.ramos=4(3✓), juanramon.gonzalez=3(1✓), hugo.cisneros=4(3✓) | Pendientes: luis.albarran=1, luis.ramos=4, juanramon.gonzalez=12, hugo.cisneros=1
+[17:19:14] 📋 Roles activos: luis.albarran=AM
+[17:19:14] ⚠ juanramon.gonzalez tiene 10 ticket(s) estancado(s) (>4h sin resolver)
+[17:19:14] ⚠ Pendientes altos (≥5): juanramon.gonzalez
+[17:19:15] [MEDIUM] 1 ticket(s) (1706) → juanramon.gonzalez (hoy: 4, pendientes: 13) | Nº: 2026022599001304
+[17:19:15] Ciclo completado: 1 ticket(s) asignados
+[17:23:17] Ciclo: 1 tickets → 1 grupo(s) | Hoy: luis.albarran=1(0✓), luis.ramos=4(3✓), juanramon.gonzalez=4(1✓), hugo.cisneros=4(3✓) | Pendientes: luis.albarran=1, luis.ramos=4, juanramon.gonzalez=13, hugo.cisneros=1
+[17:23:17] 📋 Roles activos: luis.albarran=AM
+[17:23:17] ⚠ juanramon.gonzalez tiene 10 ticket(s) estancado(s) (>4h sin resolver)
+[17:23:17] ⚠ Pendientes altos (≥5): juanramon.gonzalez
+[17:23:17] [HIGH] 1 ticket(s) (15394) → hugo.cisneros (hoy: 5, pendientes: 2) | Nº: 2026022599001313
+[17:23:19] Ciclo completado: 1 ticket(s) asignados
+[17:30:22] Fin de horario laboral — Bloqueado hasta jueves 26/02 a las 08:00

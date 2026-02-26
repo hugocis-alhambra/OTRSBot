@@ -1,0 +1,21 @@
+Sesión auto-asignación
+Inicio: 25/02/2026 10:26:41
+Fin:    25/02/2026 11:12:10
+============================================================
+
+[10:26:41] Auto-asignación ACTIVADA
+[10:43:13] Ciclo: 1 tickets → 1 grupo(s) | Hoy: luis.albarran=0(0✓), luis.ramos=0(0✓), juanramon.gonzalez=0(0✓), hugo.cisneros=0(0✓) | Pendientes: luis.albarran=10, luis.ramos=12, juanramon.gonzalez=12, hugo.cisneros=1
+[10:43:13] 📋 Roles activos: luis.albarran=AM
+[10:43:13] ⚠ Pendientes altos (≥5): luis.albarran, luis.ramos, juanramon.gonzalez
+[10:43:14] [CRITICAL] 1 ticket(s) (9606) → hugo.cisneros (hoy: 1, pendientes: 2) | Nº: 2026022599000725
+[10:43:15] Ciclo completado: 1 ticket(s) asignados
+[10:55:21] Ciclo: 1 tickets → 1 grupo(s) | Hoy: luis.albarran=0(0✓), luis.ramos=0(0✓), juanramon.gonzalez=0(0✓), hugo.cisneros=1(0✓) | Pendientes: luis.albarran=10, luis.ramos=12, juanramon.gonzalez=11, hugo.cisneros=2
+[10:55:21] 📋 Roles activos: luis.albarran=AM
+[10:55:21] ⚠ Pendientes altos (≥5): luis.albarran, luis.ramos, juanramon.gonzalez
+[10:55:22] [HIGH] 1 ticket(s) (15394) → juanramon.gonzalez (hoy: 1, pendientes: 12) | Nº: 2026022599000734
+[10:55:23] Ciclo completado: 1 ticket(s) asignados
+[11:03:27] Ciclo: 1 tickets → 1 grupo(s) | Hoy: luis.albarran=0(0✓), luis.ramos=0(0✓), juanramon.gonzalez=1(0✓), hugo.cisneros=1(1✓) | Pendientes: luis.albarran=10, luis.ramos=12, juanramon.gonzalez=10, hugo.cisneros=0
+[11:03:27] 📋 Roles activos: luis.albarran=AM
+[11:03:27] ⚠ Pendientes altos (≥5): luis.albarran, luis.ramos, juanramon.gonzalez
+[11:03:27] [MEDIUM] 1 ticket(s) (15394) → luis.ramos (hoy: 1, pendientes: 13) | Nº: 2026022599000743
+[11:03:27] Ciclo completado: 1 ticket(s) asignados

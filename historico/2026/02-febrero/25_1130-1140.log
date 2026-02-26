@@ -1,0 +1,17 @@
+Sesión auto-asignación
+Inicio: 25/02/2026 11:30:54
+Fin:    25/02/2026 11:40:54
+============================================================
+
+[11:30:54] Auto-asignación ACTIVADA
+[11:33:23] Ciclo: 2 tickets → 1 grupo(s) | Hoy: luis.albarran=0(0✓), luis.ramos=0(0✓), juanramon.gonzalez=0(0✓), hugo.cisneros=0(0✓) | Pendientes: luis.albarran=10, luis.ramos=14, juanramon.gonzalez=11, hugo.cisneros=0
+[11:33:23] 📋 Roles activos: luis.albarran=AM
+[11:33:23] ⚠ Pendientes altos (≥5): luis.albarran, luis.ramos, juanramon.gonzalez
+[11:33:23] [MEDIUM] 1 ticket(s) (8516) → hugo.cisneros (hoy: 1, pendientes: 1) | Nº: 2026022599000814
+[11:33:24] [MEDIUM] 1 ticket(s) (8516) → juanramon.gonzalez (hoy: 1, pendientes: 12) | Nº: 2026022599000823
+[11:33:24] Ciclo completado: 2 ticket(s) asignados
+[11:40:28] Ciclo: 1 tickets → 1 grupo(s) | Hoy: luis.albarran=0(0✓), luis.ramos=0(0✓), juanramon.gonzalez=1(0✓), hugo.cisneros=1(1✓) | Pendientes: luis.albarran=10, luis.ramos=15, juanramon.gonzalez=12, hugo.cisneros=0
+[11:40:28] 📋 Roles activos: luis.albarran=AM
+[11:40:28] ⚠ Pendientes altos (≥5): luis.albarran, luis.ramos, juanramon.gonzalez
+[11:40:28] [HIGH] 1 ticket(s) (soc@soc.oneseq.es) → luis.ramos (hoy: 1, pendientes: 16) | Nº: 2026022599000832
+[11:40:32] Ciclo completado: 1 ticket(s) asignados

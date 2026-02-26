@@ -1,0 +1,57 @@
+Sesión auto-asignación
+Inicio: 25/02/2026 08:19:15
+Fin:    25/02/2026 08:46:51
+============================================================
+
+[08:19:15] Auto-asignación ACTIVADA
+[08:19:44] Ciclo: 36 tickets → 17 grupo(s) | Hoy: luis.albarran=0(0✓), luis.ramos=0(0✓), juanramon.gonzalez=0(0✓), hugo.cisneros=0(0✓) | Pendientes: luis.albarran=0, luis.ramos=2, juanramon.gonzalez=0, hugo.cisneros=0
+[08:19:44] ⚠ luis.ramos tiene 2 ticket(s) estancado(s) (>4h sin resolver)
+[08:19:45] [CRITICAL] 1 ticket(s) (9591) → juanramon.gonzalez (hoy: 1, pendientes: 1) | Nº: 2026022599000234
+[08:19:54] Email error (juanramon.gonzalez@oneseq.es): (535, b'5.7.139 Authentication unsuccessful, the federated STS URL does not support HTTPS. [MA3P292CA0017.ESPP292.PROD.OUTLOOK.COM 2026-02-25T07:19:58.828Z 08DE74204A288DB5]')
+[08:19:54] [HIGH] 1 ticket(s) (8516) → luis.albarran (hoy: 1, pendientes: 1) | Nº: 2026022599000163
+[08:20:02] Email error (luis.albarran@oneseq.es): (535, b'5.7.139 Authentication unsuccessful, the federated STS URL does not support HTTPS. [MA3P292CA0018.ESPP292.PROD.OUTLOOK.COM 2026-02-25T07:20:09.020Z 08DE7430970D84CC]')
+[08:20:02] [HIGH] 1 ticket(s) (8516) → hugo.cisneros (hoy: 1, pendientes: 1) | Nº: 2026022499002145
+[08:20:10] Email error (hugo.cisneros@oneseq.es): (535, b'5.7.139 Authentication unsuccessful, the federated STS URL does not support HTTPS. [MA4P292CA0008.ESPP292.PROD.OUTLOOK.COM 2026-02-25T07:20:18.314Z 08DE74180AC7F29D]')
+[08:20:11] [HIGH] 1 ticket(s) (8516) → luis.ramos (hoy: 1, pendientes: 3) | Nº: 2026022499001986
+[08:20:18] Email error (luis.ramos@oneseq.es): (535, b'5.7.139 Authentication unsuccessful, the federated STS URL does not support HTTPS. [MA3P292CA0023.ESPP292.PROD.OUTLOOK.COM 2026-02-25T07:20:23.941Z 08DE74282DA3BE0A]')
+[08:20:19] [HIGH] 1 ticket(s) (8660) → juanramon.gonzalez (hoy: 2, pendientes: 2) | Nº: 2026022599000145
+[08:20:27] Email error (juanramon.gonzalez@oneseq.es): (535, b'5.7.139 Authentication unsuccessful, the federated STS URL does not support HTTPS. [MA3P292CA0063.ESPP292.PROD.OUTLOOK.COM 2026-02-25T07:20:24.500Z 08DE73E5E670EDC7]')
+[08:20:28] [HIGH] 1 ticket(s) (15394) → hugo.cisneros (hoy: 2, pendientes: 2) | Nº: 2026022599000092
+[08:20:35] Email error (hugo.cisneros@oneseq.es): (535, b'5.7.139 Authentication unsuccessful, the federated STS URL does not support HTTPS. [MA3P292CA0062.ESPP292.PROD.OUTLOOK.COM 2026-02-25T07:20:37.260Z 08DE742F830B4E88]')
+[08:20:35] [HIGH] 1 ticket(s) (15394) → luis.albarran (hoy: 2, pendientes: 2) | Nº: 2026022499001977
+[08:20:43] Email error (luis.albarran@oneseq.es): (535, b'5.7.139 Authentication unsuccessful, the federated STS URL does not support HTTPS. [MA3P292CA0045.ESPP292.PROD.OUTLOOK.COM 2026-02-25T07:21:01.223Z 08DE7436ED0219BE]')
+[08:20:44] [HIGH] 1 ticket(s) (15394) → luis.ramos (hoy: 2, pendientes: 4) | Nº: 2026022499001913
+[08:20:51] Email error (luis.ramos@oneseq.es): (535, b'5.7.139 Authentication unsuccessful, the federated STS URL does not support HTTPS. [MA3P292CA0039.ESPP292.PROD.OUTLOOK.COM 2026-02-25T07:21:09.296Z 08DE740A530081F2]')
+[08:20:52] [HIGH] 1 ticket(s) (8516) → luis.albarran (hoy: 3, pendientes: 3) | Nº: 2026022499002083
+[08:20:59] Email error (luis.albarran@oneseq.es): (535, b'5.7.139 Authentication unsuccessful, the federated STS URL does not support HTTPS. [MA4P292CA0008.ESPP292.PROD.OUTLOOK.COM 2026-02-25T07:21:07.667Z 08DE74180AC7F40D]')
+[08:21:01] [MEDIUM] 3 ticket(s) (8516) → hugo.cisneros (hoy: 5, pendientes: 5) | Nº: 2026022599000261, 2026022499002047, 2026022499001995
+[08:21:02] [MEDIUM] 2 ticket(s) (8516) → juanramon.gonzalez (hoy: 4, pendientes: 4) | Nº: 2026022599000225, 2026022599000029
+[08:21:03] [MEDIUM] 2 ticket(s) (8516) → luis.ramos (hoy: 4, pendientes: 6) | Nº: 2026022599000056, 2026022499002029
+[08:21:03] [MEDIUM] 1 ticket(s) (8516) → luis.albarran (hoy: 4, pendientes: 4) | Nº: 2026022499002136
+[08:21:03] [MEDIUM] 1 ticket(s) (9591) → juanramon.gonzalez (hoy: 5, pendientes: 5) | Nº: 2026022599000271
+[08:21:04] [MEDIUM] 3 ticket(s) (15394) → luis.albarran (hoy: 7, pendientes: 7) | Nº: 2026022599000252, 2026022599000038, 2026022499002065
+[08:21:05] [MEDIUM] 1 ticket(s) (15394) → luis.ramos (hoy: 5, pendientes: 7) | Nº: 2026022599000191
+[08:21:05] [MEDIUM] 1 ticket(s) (15394) → hugo.cisneros (hoy: 6, pendientes: 6) | Nº: 2026022499002038
+[08:21:06] [MEDIUM] 2 ticket(s) (15394) → juanramon.gonzalez (hoy: 7, pendientes: 7) | Nº: 2026022599000172, 2026022499002092
+[08:21:06] [MEDIUM] 2 ticket(s) (15394) → luis.ramos (hoy: 7, pendientes: 9) | Nº: 2026022599000136, 2026022499002056
+[08:21:07] [MEDIUM] 1 ticket(s) (15394) → hugo.cisneros (hoy: 7, pendientes: 7) | Nº: 2026022599000127
+[08:21:07] [MEDIUM] 1 ticket(s) (15394) → luis.albarran (hoy: 8, pendientes: 8) | Nº: 2026022499001968
+[08:21:07] [MEDIUM] 1 ticket(s) (9591) → hugo.cisneros (hoy: 8, pendientes: 8) | Nº: 2026022599000154
+[08:21:08] [MEDIUM] 1 ticket(s) (9591) → juanramon.gonzalez (hoy: 8, pendientes: 8) | Nº: 2026022499002118
+[08:21:08] [MEDIUM] 1 ticket(s) (9591) → luis.ramos (hoy: 8, pendientes: 10) | Nº: 2026022499001941
+[08:21:08] [MEDIUM] 1 ticket(s) (15394) → juanramon.gonzalez (hoy: 9, pendientes: 9) | Nº: 2026022499001922
+[08:21:09] [OTHER] 1 ticket(s) (9591) → luis.albarran (hoy: 9, pendientes: 9) | Nº: 2026022599000243
+[08:21:09] [OTHER] 1 ticket(s) (qualys@qualys.net) → hugo.cisneros (hoy: 9, pendientes: 9) | Nº: 2026022599000047
+[08:21:09] [OTHER] 1 ticket(s) (9591) → luis.ramos (hoy: 9, pendientes: 11) | Nº: 2026022499001959
+[08:21:09] Ciclo completado: 36 ticket(s) asignados
+[08:29:13] Ciclo: 1 tickets → 1 grupo(s) | Hoy: luis.albarran=9(0✓), luis.ramos=9(0✓), juanramon.gonzalez=9(0✓), hugo.cisneros=9(3✓) | Pendientes: luis.albarran=9, luis.ramos=11, juanramon.gonzalez=9, hugo.cisneros=6
+[08:29:13] ⚠ luis.ramos tiene 2 ticket(s) estancado(s) (>4h sin resolver)
+[08:29:13] ⚠ Pendientes altos (≥5): luis.albarran, luis.ramos, juanramon.gonzalez, hugo.cisneros
+[08:29:14] [MEDIUM] 1 ticket(s) (5789) → hugo.cisneros (hoy: 10, pendientes: 7) | Nº: 2026022599000289
+[08:29:14] Ciclo completado: 1 ticket(s) asignados
+[08:33:17] Ciclo: 1 tickets → 1 grupo(s) | Hoy: luis.albarran=9(0✓), luis.ramos=9(0✓), juanramon.gonzalez=9(0✓), hugo.cisneros=10(5✓) | Pendientes: luis.albarran=9, luis.ramos=11, juanramon.gonzalez=9, hugo.cisneros=5
+[08:33:17] ⚠ luis.ramos tiene 2 ticket(s) estancado(s) (>4h sin resolver)
+[08:33:17] ⚠ Pendientes altos (≥5): luis.albarran, luis.ramos, juanramon.gonzalez, hugo.cisneros
+[08:33:17] [MEDIUM] 1 ticket(s) (8516) → luis.albarran (hoy: 10, pendientes: 10) | Nº: 2026022599000305
+[08:33:17] Ciclo completado: 1 ticket(s) asignados
+[08:46:51] Auto-asignación DESACTIVADA

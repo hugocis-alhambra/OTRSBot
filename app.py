@@ -1,0 +1,2362 @@
+import atexit
+import json
+import math
+import os
+import random
+import re
+import threading
+import time
+from datetime import datetime, timedelta
+
+from flask import Flask, render_template, request, jsonify, redirect, url_for, Response
+from db import get_new_tickets, assign_tickets, get_all_states, get_analyst_pending_tickets, get_analyst_resolved_today
+from config import N1_ANALYSTS, WEB_PORT, OTRS_API, FLASK_DEBUG, TEAMS_WEBHOOK_URL, SMTP_CONFIG
+from schedule import parse_schedule, auto_detect_names, HAS_OPENPYXL
+import requests as http_requests
+import smtplib
+from email.mime.text import MIMEText
+from email.mime.multipart import MIMEMultipart
+
+app = Flask(__name__)
+
+# ── Persistent config (analysts) ──
+CONFIG_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "settings.json")
+_settings_lock = threading.Lock()
+
+
+def _load_settings():
+    """Load settings from JSON file, fallback to config.py defaults."""
+    with _settings_lock:
+        if os.path.exists(CONFIG_FILE):
+            with open(CONFIG_FILE, "r", encoding="utf-8") as f:
+                return json.load(f)
+        return {"analysts": list(N1_ANALYSTS)}
+
+
+def _save_settings(data):
+    with _settings_lock:
+        with open(CONFIG_FILE, "w", encoding="utf-8") as f:
+            json.dump(data, f, indent=2, ensure_ascii=False)
+
+
+def get_analysts():
+    return _load_settings().get("analysts", list(N1_ANALYSTS))
+
+
+def get_analysts_n2():
+    return _load_settings().get("analysts_n2", [])
+
+
+def get_analysts_n3():
+    return _load_settings().get("analysts_n3", [])
+
+
+def get_analysts_n4():
+    return _load_settings().get("analysts_n4", [])
+
+
+def get_all_analysts():
+    """Devuelve todos los analistas de todos los niveles (N1+N2+N3+N4)."""
+    s = _load_settings()
+    return (
+        s.get("analysts", list(N1_ANALYSTS))
+        + s.get("analysts_n2", [])
+        + s.get("analysts_n3", [])
+        + s.get("analysts_n4", [])
+    )
+
+
+# ── Config defaults (overridable from settings.json → "config" key) ──
+CONFIG_DEFAULTS = {
+    "per_page": 150,
+    "work_start": "08:00",
+    "work_end": "17:30",
+    "work_end_fri": "14:00",
+    "auto_check_interval": 30,
+    "max_load_cap": 15,
+    "max_daily_cap": 35,
+    "stale_hours": 4,
+    "schedule_busy_penalty": 3,
+}
+
+
+def get_config():
+    """Devuelve la configuración actual (defaults + overrides de settings.json)."""
+    settings = _load_settings()
+    saved = settings.get("config", {})
+    cfg = {**CONFIG_DEFAULTS, **saved}
+    return cfg
+
+
+def get_holidays():
+    """Devuelve la lista de días festivos (formato 'YYYY-MM-DD')."""
+    raw = _load_settings().get("holidays", [])
+    # Soporta tanto strings como dicts {date, label}
+    dates = []
+    for h in raw:
+        if isinstance(h, str):
+            dates.append(h)
+        elif isinstance(h, dict):
+            dates.append(h.get("date", ""))
+    return dates
+
+
+def get_vacations():
+    """Devuelve el dict de vacaciones: {email: [{start, end, label}]}."""
+    return _load_settings().get("vacations", {})
+
+
+def get_available_analysts(date_str=None):
+    """Devuelve la lista de analistas N1 disponibles (no de vacaciones) para una fecha."""
+    if date_str is None:
+        date_str = datetime.now().strftime("%Y-%m-%d")
+    analysts = get_analysts()
+    vacations = get_vacations()
+    available = []
+    for a in analysts:
+        on_vacation = False
+        for v in vacations.get(a, []):
+            if v.get("start", "") <= date_str <= v.get("end", ""):
+                on_vacation = True
+                break
+        if not on_vacation:
+            available.append(a)
+    return available
+
+
+def _parse_time_minutes(t_str):
+    """Convierte 'HH:MM' a minutos desde medianoche."""
+    parts = t_str.split(":")
+    return int(parts[0]) * 60 + int(parts[1])
+
+
+# ── Schedule (Excel) cache ──
+_schedule_cache = {"data": None, "mtime": 0, "last_check": 0, "resolved_path": "", "week_refreshed": None}
+
+
+def get_schedule_settings():
+    """Devuelve la config de planificación desde settings.json."""
+    return _load_settings().get("schedule", {})
+
+
+def _resolve_schedule_path(template):
+    """Sustituye {year} y {week} por el año e ISO week actuales."""
+    if not template:
+        return template
+    now = datetime.now()
+    iso_year, iso_week, _ = now.isocalendar()
+    return template.replace("{year}", str(iso_year)).replace("{week}", str(iso_week).zfill(2))
+
+
+def get_current_schedule():
+    """Lee la planificación de la semana actual (cacheada, refresco por mtime).
+    Soporta plantillas {year} y {week} en la ruta del Excel."""
+    cfg = get_schedule_settings()
+    raw_path = cfg.get("excel_path", "")
+    if not raw_path:
+        return None
+
+    excel_path = _resolve_schedule_path(raw_path)
+    _schedule_cache["resolved_path"] = excel_path
+
+    now = time.time()
+    if now - _schedule_cache["last_check"] < 60 and _schedule_cache["data"]:
+        return _schedule_cache["data"]
+
+    _schedule_cache["last_check"] = now
+    try:
+        mtime = os.path.getmtime(excel_path)
+    except OSError:
+        return _schedule_cache.get("data")
+
+    if mtime != _schedule_cache["mtime"] or _schedule_cache["data"] is None:
+        name_map = cfg.get("name_map", {})
+        # Auto-generar name_map si está vacío
+        if not name_map:
+            all_emails = get_analysts()
+            for tier in ("analysts_n2", "analysts_n3", "analysts_n4"):
+                all_emails = all_emails + _load_settings().get(tier, [])
+            name_map = auto_detect_names(excel_path, all_emails)
+            if name_map:
+                settings = _load_settings()
+                settings.setdefault("schedule", {})["name_map"] = name_map
+                _save_settings(settings)
+        _schedule_cache["data"] = parse_schedule(excel_path, name_map)
+        _schedule_cache["mtime"] = mtime
+
+    return _schedule_cache["data"]
+
+
+def get_busy_analysts(analyst_emails):
+    """Determina qué analistas están ocupados con un rol según la planificación.
+
+    Returns {email: "checklist"|"alert_monitoring"} solo para analistas en la lista.
+    """
+    schedule = get_current_schedule()
+    if not schedule or schedule.get("error") or not schedule.get("days"):
+        return {}
+
+    now = datetime.now()
+    today_str = now.strftime("%Y-%m-%d")
+    day = schedule["days"].get(today_str)
+    if not day:
+        return {}
+
+    emails_set = set(analyst_emails)
+    hour_min = now.hour * 60 + now.minute
+    busy = {}
+
+    # Checklist: 08:00–09:00
+    if 480 <= hour_min < 540:
+        ck = day.get("checklist")
+        if ck and ck in emails_set:
+            busy[ck] = "checklist"
+
+    # Alert monitoring AM: 08:00–14:00
+    if 480 <= hour_min < 840:
+        am = day.get("alert_am")
+        if am and am in emails_set:
+            busy[am] = "alert_monitoring"
+
+    # Alert monitoring PM: 14:00–work_end
+    if hour_min >= 840:
+        pm = day.get("alert_pm")
+        if pm and pm in emails_set:
+            busy[pm] = "alert_monitoring"
+
+    return busy
+
+
+def get_today_schedule():
+    """Devuelve los roles de hoy {checklist, alert_am, alert_pm, otrs} o None."""
+    schedule = get_current_schedule()
+    if not schedule or schedule.get("error"):
+        return None
+    return schedule.get("days", {}).get(datetime.now().strftime("%Y-%m-%d"))
+
+
+# ── Auto-assign state ──
+DAILY_STATE_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "daily_state.json")
+
+auto_assign_state = {
+    "enabled": False,
+    "log": [],
+    "session_start": None,
+    "session_log_file": None,  # path al fichero de log en disco (durante sesión activa)
+    "stopped_msg": None,      # mensaje "Bloqueado hasta …" tras auto-stop
+    "daily_assigned": {},      # {analyst_email: count} — tickets asignados hoy por el bot
+    "daily_assigned_ids": {},  # {analyst_email: [ticket_id, ...]} — para calcular resueltos
+    "daily_date": None,        # "YYYY-MM-DD" — se resetea si cambia el día
+}
+auto_assign_lock = threading.Lock()
+
+
+def _save_daily_state():
+    """Persiste contadores diarios a disco (llamar con auto_assign_lock adquirido)."""
+    data = {
+        "daily_assigned": auto_assign_state["daily_assigned"],
+        "daily_assigned_ids": auto_assign_state["daily_assigned_ids"],
+        "daily_date": auto_assign_state["daily_date"],
+    }
+    try:
+        with open(DAILY_STATE_FILE, "w", encoding="utf-8") as f:
+            json.dump(data, f, ensure_ascii=False)
+    except Exception:
+        pass
+
+
+def _load_daily_state():
+    """Carga contadores diarios desde disco al arrancar."""
+    try:
+        with open(DAILY_STATE_FILE, "r", encoding="utf-8") as f:
+            data = json.load(f)
+        today = datetime.now().strftime("%Y-%m-%d")
+        if data.get("daily_date") == today:
+            auto_assign_state["daily_assigned"] = data.get("daily_assigned", {})
+            auto_assign_state["daily_assigned_ids"] = data.get("daily_assigned_ids", {})
+            auto_assign_state["daily_date"] = today
+    except (FileNotFoundError, json.JSONDecodeError):
+        pass
+
+
+_load_daily_state()
+
+# Carpeta base para históricos
+HISTORICO_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "historico")
+
+MONTH_NAMES = {
+    1: "01-enero", 2: "02-febrero", 3: "03-marzo", 4: "04-abril",
+    5: "05-mayo", 6: "06-junio", 7: "07-julio", 8: "08-agosto",
+    9: "09-septiembre", 10: "10-octubre", 11: "11-noviembre", 12: "12-diciembre",
+}
+
+# Orden de prioridad para auto-asignación (menor = más urgente)
+SEVERITY_ORDER = {"critical": 0, "high": 1, "medium": 2, "low": 3, "other": 4}
+
+
+OTRS_TICKET_URL = "https://otrs.alhambra-eidos.es/otrs/index.pl?Action=AgentTicketZoom;TicketID="
+
+
+def send_teams_notification(severity, count, customer, analyst, ticket_numbers,
+                            ticket_ids, titles=None, pending_count=0):
+    """Envía notificación a un canal de Teams vía Incoming Webhook.
+
+    Adaptive Card con barra de color, urgencia, hora y botón OTRS.
+    """
+    if not TEAMS_WEBHOOK_URL:
+        return
+    sev_upper = severity.upper()
+    analyst_name = analyst.split('@')[0].replace('.', ' ').title()
+    now_str = datetime.now().strftime("%H:%M")
+    is_urgent = severity in ("critical", "high")
+    sev_color = "attention" if is_urgent else "warning"
+    sev_emoji = "🚨" if severity == "critical" else "🔴" if severity == "high" else "🟠"
+    urgent_label = "  ‼️ URGENTE" if is_urgent else ""
+
+    # Construir filas de tickets (solo número + título, sin link redundante)
+    ticket_rows = []
+    titles_list = list(titles or [])[:10]
+    for i, num in enumerate(ticket_numbers[:10]):
+        title = titles_list[i] if i < len(titles_list) else ""
+        if len(title) > 80:
+            title = title[:77] + "..."
+        ticket_rows.append({
+            "type": "ColumnSet",
+            "columns": [
+                {"type": "Column", "width": "auto", "items": [
+                    {"type": "TextBlock", "text": f"**{num}**",
+                     "size": "Small"}
+                ]},
+                {"type": "Column", "width": "stretch", "items": [
+                    {"type": "TextBlock", "text": title, "size": "Small",
+                     "wrap": True, "isSubtle": True}
+                ]},
+            ],
+        })
+    if len(ticket_ids) > 10:
+        ticket_rows.append({
+            "type": "TextBlock",
+            "text": f"_+{len(ticket_ids) - 10} más..._",
+            "size": "Small", "isSubtle": True,
+        })
+
+    # Botón: si es 1 ticket va directo, si son varios al primero
+    btn_title = f"Abrir {ticket_numbers[0]} en OTRS" if count == 1 else "Abrir tickets en OTRS"
+    btn_url = f"{OTRS_TICKET_URL}{ticket_ids[0]}" if ticket_ids else ""
+
+    card = {
+        "type": "message",
+        "attachments": [{
+            "contentType": "application/vnd.microsoft.card.adaptive",
+            "content": {
+                "$schema": "http://adaptivecards.io/schemas/adaptive-card.json",
+                "type": "AdaptiveCard",
+                "version": "1.4",
+                "body": [
+                    {
+                        "type": "Container",
+                        "style": sev_color,
+                        "bleed": True,
+                        "items": [
+                            {
+                                "type": "ColumnSet",
+                                "columns": [
+                                    {"type": "Column", "width": "stretch", "items": [
+                                        {"type": "TextBlock",
+                                         "text": f"{sev_emoji} Alerta {sev_upper}{urgent_label}",
+                                         "weight": "Bolder", "size": "Large", "color": sev_color},
+                                    ]},
+                                    {"type": "Column", "width": "auto", "items": [
+                                        {"type": "TextBlock", "text": f"🕒 {now_str}",
+                                         "horizontalAlignment": "Right", "isSubtle": True,
+                                         "size": "Small"},
+                                    ]},
+                                ],
+                            },
+                        ],
+                    },
+                    {
+                        "type": "FactSet",
+                        "facts": [
+                            {"title": "Cliente", "value": customer},
+                            {"title": "Asignado a", "value": f"<at>{analyst_name}</at>"},
+                            {"title": "Tickets", "value": str(count)},
+                            {"title": "Pendientes", "value": str(pending_count)},
+                        ],
+                        "separator": True,
+                    },
+                ] + ticket_rows + ([
+                    {
+                        "type": "ActionSet",
+                        "actions": [{"type": "Action.OpenUrl",
+                                      "title": btn_title,
+                                      "url": btn_url}],
+                        "separator": True,
+                    }
+                ] if btn_url else []),
+                "msteams": {
+                    "entities": [
+                        {
+                            "type": "mention",
+                            "text": f"<at>{analyst_name}</at>",
+                            "mentioned": {
+                                "id": analyst,
+                                "name": analyst_name,
+                            },
+                        }
+                    ]
+                },
+            },
+        }],
+    }
+    try:
+        resp = http_requests.post(TEAMS_WEBHOOK_URL, json=card, timeout=10)
+        if resp.status_code not in (200, 202):
+            auto_assign_log(f"Teams webhook error: HTTP {resp.status_code}")
+    except Exception as e:
+        auto_assign_log(f"Teams webhook error: {e}")
+
+
+def send_email_notification(severity, count, customer, analyst, ticket_numbers, ticket_ids):
+    """Envía email individual al analista con los detalles del ticket."""
+    cfg = SMTP_CONFIG
+    if not cfg["user"] or not cfg["password"]:
+        return
+    sev_upper = severity.upper()
+    analyst_name = analyst.split('@')[0].replace('.', ' ').title()
+    emoji = "🔴" if severity == "critical" else "🟠"
+
+    # Construir enlaces HTML a tickets
+    links_html = []
+    for num, tid in zip(ticket_numbers, ticket_ids):
+        url = f"{OTRS_TICKET_URL}{tid}"
+        links_html.append(f'<a href="{url}">{num}</a>')
+    links_str = ", ".join(links_html[:10])
+    if len(links_html) > 10:
+        links_str += f" (+{len(links_html) - 10} más)"
+
+    subject = f"{emoji} Alerta {sev_upper} — {count} ticket(s) de {customer}"
+    html_body = f"""\
+    <div style="font-family:Segoe UI,Arial,sans-serif;max-width:600px;">
+        <h2 style="color:{'#dc3545' if severity == 'critical' else '#fd7e14'};">
+            {emoji} Alerta {sev_upper}
+        </h2>
+        <table style="border-collapse:collapse;width:100%;margin:12px 0;">
+            <tr><td style="padding:6px 12px;font-weight:bold;">Severidad</td><td style="padding:6px 12px;">{sev_upper}</td></tr>
+            <tr style="background:#f8f9fa;"><td style="padding:6px 12px;font-weight:bold;">Cliente</td><td style="padding:6px 12px;">{customer}</td></tr>
+            <tr><td style="padding:6px 12px;font-weight:bold;">Asignado a</td><td style="padding:6px 12px;">{analyst_name}</td></tr>
+            <tr style="background:#f8f9fa;"><td style="padding:6px 12px;font-weight:bold;">Tickets</td><td style="padding:6px 12px;">{count}</td></tr>
+            <tr><td style="padding:6px 12px;font-weight:bold;">Enlaces</td><td style="padding:6px 12px;">{links_str}</td></tr>
+        </table>
+        <p style="color:#6c757d;font-size:0.85em;">Mensaje automático del BOT OTRS</p>
+    </div>"""
+
+    msg = MIMEMultipart("alternative")
+    msg["From"] = cfg["user"]
+    msg["To"] = analyst
+    msg["Subject"] = subject
+    msg.attach(MIMEText(html_body, "html", "utf-8"))
+
+    try:
+        with smtplib.SMTP(cfg["server"], cfg["port"], timeout=15) as smtp:
+            smtp.starttls()
+            smtp.login(cfg["user"], cfg["password"])
+            smtp.send_message(msg)
+    except Exception as e:
+        auto_assign_log(f"Email error ({analyst}): {e}")
+
+
+DAY_NAMES = {
+    0: "lunes", 1: "martes", 2: "miércoles", 3: "jueves",
+    4: "viernes", 5: "sábado", 6: "domingo",
+}
+
+
+def _work_hours_elapsed(create_time):
+    """Calcula las horas laborables transcurridas desde create_time.
+
+    Solo cuenta tiempo dentro de horario laboral (L-J work_start-work_end,
+    V work_start-work_end_fri).  Sábados, domingos y festivos no cuentan.
+    Si el ticket se creó fuera de horario, empieza a contar desde el
+    siguiente inicio de jornada.
+    """
+    cfg = get_config()
+    holidays = get_holidays()
+    start_min = _parse_time_minutes(cfg["work_start"])
+    end_min = _parse_time_minutes(cfg["work_end"])
+    end_fri_min = _parse_time_minutes(cfg["work_end_fri"])
+    now = datetime.now()
+
+    if create_time >= now:
+        return 0.0
+
+    total_minutes = 0.0
+    current = create_time
+
+    while current.date() <= now.date():
+        wd = current.weekday()
+        date_str = current.strftime("%Y-%m-%d")
+        is_today = current.date() == now.date()
+
+        # Skip fines de semana y festivos
+        if wd > 4 or date_str in holidays:
+            current = current.replace(hour=0, minute=0, second=0) + timedelta(days=1)
+            continue
+
+        day_end = end_fri_min if wd == 4 else end_min
+
+        # Determinar el momento de inicio de conteo en este día
+        if current.date() == create_time.date():
+            cur_min = current.hour * 60 + current.minute
+            eff_start = max(cur_min, start_min)
+        else:
+            eff_start = start_min
+
+        # Determinar el momento de fin de conteo en este día
+        if is_today:
+            now_min = now.hour * 60 + now.minute
+            eff_end = min(now_min, day_end)
+        else:
+            eff_end = day_end
+
+        if eff_end > eff_start:
+            total_minutes += eff_end - eff_start
+
+        current = current.replace(hour=0, minute=0, second=0) + timedelta(days=1)
+
+    return total_minutes / 60.0
+
+
+def _next_work_start_msg():
+    """Devuelve un mensaje con cuándo se reanudará la auto-asignación."""
+    cfg = get_config()
+    holidays = get_holidays()
+    now = datetime.now()
+    # Buscar el siguiente día laborable (no finde, no festivo)
+    candidate = now + timedelta(days=1)
+    for _ in range(30):  # máximo 30 días de búsqueda
+        wd = candidate.weekday()
+        date_str = candidate.strftime("%Y-%m-%d")
+        if wd <= 4 and date_str not in holidays:
+            day_name = DAY_NAMES.get(wd, "")
+            return f"Bloqueado hasta {day_name} {candidate.strftime('%d/%m')} a las {cfg['work_start']}"
+        candidate += timedelta(days=1)
+    return f"Bloqueado hasta nuevo aviso"
+
+
+def is_work_hours():
+    cfg = get_config()
+    now = datetime.now()
+    minutes = now.hour * 60 + now.minute
+    weekday = now.weekday()  # 0=Mon, 4=Fri, 6=Sun
+    if weekday > 4:  # Sab/Dom
+        return False
+    # Comprobar festivos
+    if now.strftime("%Y-%m-%d") in get_holidays():
+        return False
+    start = _parse_time_minutes(cfg["work_start"])
+    end = _parse_time_minutes(cfg["work_end_fri"]) if weekday == 4 else _parse_time_minutes(cfg["work_end"])
+    return start <= minutes < end
+
+
+def detect_severity(title):
+    """Detecta la severidad de un ticket a partir del título."""
+    t = title.upper()
+    if re.search(r'\bCRITICAL\b', t):
+        return "critical"
+    if re.search(r'\bHIGH\b', t):
+        return "high"
+    if re.search(r'\bMEDIUM\b', t):
+        return "medium"
+    if re.search(r'\b(LOW|INFO|INFORMATIONAL)\b', t):
+        return "low"
+    return "other"
+
+
+def normalize_alert_pattern(title):
+    """Normaliza el título para agrupar alertas del mismo tipo.
+    Elimina IPs, hashes, timestamps y números para que alertas similares
+    se agrupen bajo el mismo patrón."""
+    s = title
+    # Quitar IPs (v4)
+    s = re.sub(r'\b\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}\b', '', s)
+    # Quitar direcciones MAC
+    s = re.sub(r'\b[0-9a-fA-F]{2}(:[0-9a-fA-F]{2}){5}\b', '', s)
+    # Quitar hashes largos (md5/sha)
+    s = re.sub(r'\b[0-9a-fA-F]{32,}\b', '', s)
+    # Quitar timestamps tipo 2026-02-23 08:00:00
+    s = re.sub(r'\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(:\d{2})?', '', s)
+    # Quitar números sueltos largos (>3 dígitos) que suelen ser IDs
+    s = re.sub(r'\b\d{4,}\b', '', s)
+    # Colapsar espacios
+    s = re.sub(r'\s+', ' ', s).strip()
+    return s
+
+
+def group_tickets(tickets):
+    """Agrupa tickets por (customer_id, patrón_alerta) y ordena por severidad.
+    Retorna lista de grupos: [{severity, customer_id, pattern, ticket_ids, titles}]
+    ordenada de más crítico a menos."""
+    groups = {}  # (customer, pattern) -> {severity, ticket_ids, titles}
+    for t in tickets:
+        customer = t.get("customer_id", "")
+        customer_name = t.get("customer_name") or customer
+        title = t.get("title", "")
+        pattern = normalize_alert_pattern(title)
+        key = (customer, pattern)
+        sev = detect_severity(title)
+        if key not in groups:
+            groups[key] = {
+                "severity": sev,
+                "customer_id": customer,
+                "customer_name": customer_name,
+                "pattern": pattern,
+                "ticket_ids": [],
+                "ticket_numbers": [],
+                "titles": set(),
+            }
+        else:
+            # Prioridad más alta gana en el grupo
+            if SEVERITY_ORDER.get(sev, 4) < SEVERITY_ORDER.get(groups[key]["severity"], 4):
+                groups[key]["severity"] = sev
+        groups[key]["ticket_ids"].append(t["ticket_id"])
+        groups[key]["ticket_numbers"].append(t.get("ticket_number", ""))
+        groups[key]["titles"].add(title)
+
+    result = list(groups.values())
+    result.sort(key=lambda g: SEVERITY_ORDER.get(g["severity"], 4))
+    return result
+
+
+def auto_assign_log(msg):
+    ts = datetime.now().strftime("%H:%M:%S")
+    entry = f"[{ts}] {msg}"
+    with auto_assign_lock:
+        auto_assign_state["log"].insert(0, entry)
+        # Keep only last 100 entries in memory (for the live UI)
+        auto_assign_state["log"] = auto_assign_state["log"][:100]
+        # Append to disk log file (captures everything)
+        fpath = auto_assign_state.get("session_log_file")
+    if fpath:
+        try:
+            with open(fpath, "a", encoding="utf-8") as f:
+                f.write(entry + "\n")
+        except Exception:
+            pass
+
+
+def _open_session_log():
+    """Crea el fichero de log de sesión en disco y escribe la cabecera.
+    Debe llamarse al activar la auto-asignación (con lock ya adquirido)."""
+    now = datetime.now()
+    auto_assign_state["session_start"] = now
+    year_dir = os.path.join(HISTORICO_DIR, str(now.year))
+    month_dir = os.path.join(year_dir, MONTH_NAMES.get(now.month, f"{now.month:02d}"))
+    os.makedirs(month_dir, exist_ok=True)
+    start_str = now.strftime("%H%M")
+    # Nombre temporal; se renombrará al cerrar con la hora de fin
+    filename = f"{now.day:02d}_{start_str}-{start_str}.log"
+    filepath = os.path.join(month_dir, filename)
+    with open(filepath, "w", encoding="utf-8") as f:
+        f.write("Sesión auto-asignación\n")
+        f.write(f"Inicio: {now.strftime('%d/%m/%Y %H:%M:%S')}\n")
+        f.write("Fin:    (en curso)\n")
+        f.write(f"{'=' * 60}\n\n")
+    auto_assign_state["session_log_file"] = filepath
+
+
+def _close_session_log():
+    """Cierra la sesión de log: actualiza cabecera con hora fin y renombra fichero.
+    Debe llamarse al desactivar (manual o auto-stop)."""
+    with auto_assign_lock:
+        filepath = auto_assign_state.get("session_log_file")
+        session_start = auto_assign_state.get("session_start")
+        auto_assign_state["session_log_file"] = None
+    if not filepath or not os.path.isfile(filepath):
+        return None
+    now = datetime.now()
+    # Actualizar las 3 primeras líneas con la hora de fin real
+    try:
+        with open(filepath, "r", encoding="utf-8") as f:
+            lines = f.readlines()
+        if len(lines) >= 3:
+            lines[2] = f"Fin:    {now.strftime('%d/%m/%Y %H:%M:%S')}\n"
+        with open(filepath, "w", encoding="utf-8") as f:
+            f.writelines(lines)
+    except Exception:
+        pass
+    # Renombrar con la hora de fin
+    start_str = session_start.strftime("%H%M") if session_start else "0000"
+    end_str = now.strftime("%H%M")
+    new_name = f"{now.day:02d}_{start_str}-{end_str}.log"
+    new_path = os.path.join(os.path.dirname(filepath), new_name)
+    if new_path != filepath:
+        try:
+            if os.path.exists(new_path):
+                os.remove(new_path)
+            os.rename(filepath, new_path)
+        except Exception:
+            new_path = filepath
+    return new_path
+
+
+def _get_analyst_load(analysts):
+    """Devuelve (real_load, stale_counts, pending_ids, analyst_data).
+    - real_load: {analyst: total_pending}
+    - stale_counts: {analyst: num_tickets_estancados}
+    - pending_ids: {analyst: set(ticket_ids)} — para calcular resueltos
+    - analyst_data: datos completos de get_analyst_pending_tickets
+    """
+    cfg = get_config()
+    stale_h = cfg["stale_hours"]
+    data = get_analyst_pending_tickets(analysts)
+    real_load = {}
+    stale_counts = {}
+    pending_ids = {}
+    for a, info in data.items():
+        count = info["count"]
+        real_load[a] = count
+        pending_ids[a] = {t["ticket_id"] for t in info.get("tickets", [])}
+        stale = 0
+        for t in info.get("tickets", []):
+            # Si el ticket tiene respuesta real (email/nota), no es estancado
+            if t.get("replied"):
+                continue
+            ref = t.get("last_agent_activity") or t.get("create_time")
+            if ref and _work_hours_elapsed(ref) > stale_h:
+                stale += 1
+        stale_counts[a] = stale
+    return real_load, stale_counts, pending_ids, data
+
+
+def _pick_best_analyst(analysts, real_load, daily_assigned, max_cap, daily_cap,
+                       severity=None, busy_analysts=None):
+    """Elige el analista óptimo. Reparto justo por daily_assigned.
+    Criterio: 1) menos asignaciones hoy (reparto equitativo)
+              2) desempate: menos pendientes
+              3) aleatorio
+    Los caps (load/daily) solo generan avisos en log, NO filtran.
+    Si busy_analysts {email: role}, se aplica penalización y exclusión."""
+    busy_analysts = busy_analysts or {}
+
+    available = list(analysts)
+
+    # Para CRITICAL/HIGH, excluir analistas de alert monitoring
+    if severity in ("critical", "high") and busy_analysts:
+        non_monitoring = [a for a in available
+                          if busy_analysts.get(a) != "alert_monitoring"]
+        if non_monitoring:
+            available = non_monitoring
+
+    # Penalización: analistas ocupados tienen un penalty virtual
+    penalty = get_config().get("schedule_busy_penalty", 3)
+    effective = {}
+    for a in available:
+        base = daily_assigned.get(a, 0)
+        effective[a] = base + penalty if a in busy_analysts else base
+
+    min_eff = min(effective[a] for a in available)
+    candidates = [a for a in available if effective[a] == min_eff]
+
+    if len(candidates) > 1:
+        min_real = min(real_load.get(a, 0) for a in candidates)
+        candidates = [a for a in candidates if real_load.get(a, 0) == min_real]
+
+    return random.choice(candidates)
+
+
+def _reset_daily_counters():
+    """Resetea contadores diarios (llamar con auto_assign_lock adquirido)."""
+    auto_assign_state["daily_assigned"] = {}
+    auto_assign_state["daily_assigned_ids"] = {}
+    auto_assign_state["daily_date"] = datetime.now().strftime("%Y-%m-%d")
+    _save_daily_state()
+
+
+def _calc_resolved(analysts, pending_ids):
+    """Calcula cuántos tickets asignados hoy ya no están en pendientes.
+    Retorna {analyst: resolved_count}."""
+    resolved = {}
+    assigned_ids = auto_assign_state.get("daily_assigned_ids", {})
+    for a in analysts:
+        today_ids = set(assigned_ids.get(a, []))
+        still_pending = today_ids & pending_ids.get(a, set())
+        resolved[a] = len(today_ids - still_pending)
+    return resolved
+
+
+def auto_assign_worker():
+    """Background thread: bulk-assigns all new tickets grouped by alert pattern,
+    sorted by severity, balanced by daily assignment count with hard load ceiling."""
+    while True:
+        cfg = get_config()
+        time.sleep(cfg["auto_check_interval"])
+        with auto_assign_lock:
+            enabled = auto_assign_state["enabled"]
+        if not enabled:
+            continue
+        if not is_work_hours():
+            # Auto-stop: desactivar y guardar histórico
+            with auto_assign_lock:
+                auto_assign_state["enabled"] = False
+            msg = _next_work_start_msg()
+            auto_assign_log(f"Fin de horario laboral — {msg}")
+            saved = _close_session_log()
+            with auto_assign_lock:
+                auto_assign_state["stopped_msg"] = msg
+            continue
+
+        # Comprobar cambio de día → resetear contadores
+        now_dt = datetime.now()
+        today = now_dt.strftime("%Y-%m-%d")
+        with auto_assign_lock:
+            if auto_assign_state.get("daily_date") != today:
+                _reset_daily_counters()
+                auto_assign_log("Nuevo día — contadores diarios reseteados")
+
+        # Lunes 08:00 → auto-refrescar planificación (nueva semana ISO)
+        if now_dt.weekday() == 0:
+            iso_year, iso_week, _ = now_dt.isocalendar()
+            week_key = f"{iso_year}-W{iso_week:02d}"
+            if _schedule_cache.get("week_refreshed") != week_key:
+                _schedule_cache["mtime"] = 0
+                _schedule_cache["data"] = None
+                _schedule_cache["last_check"] = 0
+                _schedule_cache["week_refreshed"] = week_key
+                sched = get_current_schedule()
+                if sched and not sched.get("error"):
+                    auto_assign_log(f"📅 Planificación actualizada → semana {iso_week}/{iso_year}")
+                elif sched and sched.get("error"):
+                    auto_assign_log(f"⚠ Error cargando planificación semana {iso_week}: {sched['error']}")
+
+        try:
+            tickets, total = get_new_tickets(page=1, per_page=500)
+            if not tickets:
+                continue
+            analysts = get_available_analysts()
+            if not analysts:
+                all_analysts = get_analysts()
+                if not all_analysts:
+                    auto_assign_log("No hay analistas configurados")
+                else:
+                    auto_assign_log("Todos los analistas están de vacaciones")
+                continue
+
+            groups = group_tickets(tickets)
+            if not groups:
+                continue
+
+            max_cap = cfg["max_load_cap"]
+            daily_cap = cfg["max_daily_cap"]
+
+            # Consultar carga actual de cada analista
+            real_load, stale, pending_ids, _ = _get_analyst_load(analysts)
+
+            # Obtener métricas diarias
+            with auto_assign_lock:
+                daily_assigned = dict(auto_assign_state.get("daily_assigned", {}))
+            resolved = _calc_resolved(analysts, pending_ids)
+
+            # Log del ciclo con métricas diarias
+            daily_info = ", ".join(
+                f"{a.split('@')[0]}={daily_assigned.get(a, 0)}({resolved.get(a, 0)}✓)"
+                for a in analysts
+            )
+            load_info = ", ".join(
+                f"{a.split('@')[0]}={real_load[a]}" for a in analysts
+            )
+            auto_assign_log(
+                f"Ciclo: {len(tickets)} tickets → {len(groups)} grupo(s) | "
+                f"Hoy: {daily_info} | Pendientes: {load_info}"
+            )
+
+            # Roles activos según planificación Excel
+            busy_analysts = get_busy_analysts(analysts)
+            if busy_analysts:
+                role_labels = {"checklist": "CK", "alert_monitoring": "AM"}
+                roles_str = ", ".join(
+                    f"{a.split('@')[0]}={role_labels.get(r, r)}"
+                    for a, r in busy_analysts.items()
+                )
+                auto_assign_log(f"📋 Roles activos: {roles_str}")
+
+            # Alertas anti-abuse: analistas con tickets estancados
+            stale_h = cfg["stale_hours"]
+            for a in analysts:
+                if stale[a] > 0:
+                    auto_assign_log(
+                        f"⚠ {a.split('@')[0]} tiene {stale[a]} ticket(s) "
+                        f"estancado(s) (>{stale_h}h sin resolver)"
+                    )
+
+            # Avisos informativos (no afectan al reparto)
+            overloaded = [a for a in analysts if real_load.get(a, 0) >= max_cap]
+            if overloaded:
+                names = ", ".join(a.split("@")[0] for a in overloaded)
+                auto_assign_log(f"⚠ Pendientes altos (≥{max_cap}): {names}")
+
+            capped_daily = [a for a in analysts
+                            if daily_assigned.get(a, 0) >= daily_cap]
+            if capped_daily:
+                names = ", ".join(a.split("@")[0] for a in capped_daily)
+                auto_assign_log(f"✅ Cuota diaria cumplida (≥{daily_cap}): {names}")
+
+            assigned_total = 0
+            for g in groups:
+                ids = g["ticket_ids"]
+                nums = g["ticket_numbers"]
+                sev = g["severity"].upper()
+                customer = g.get("customer_name") or g["customer_id"] or "??"
+                pattern = g.get("pattern", "").lower()
+
+                # Firewall Denial → repartir ticket a ticket (son independientes)
+                # Resto → asignar grupo entero a un analista (mismo caso)
+                splittable = "firewall" in pattern and "denial" in pattern
+
+                plan = {}  # analyst -> {"ids": [], "nums": []}
+
+                if splittable and len(ids) > 1:
+                    for i, tid in enumerate(ids):
+                        analyst = _pick_best_analyst(analysts, real_load, daily_assigned, max_cap, daily_cap,
+                                                     severity=g["severity"], busy_analysts=busy_analysts)
+                        if analyst not in plan:
+                            plan[analyst] = {"ids": [], "nums": []}
+                        plan[analyst]["ids"].append(tid)
+                        plan[analyst]["nums"].append(nums[i] if i < len(nums) else "")
+                        real_load[analyst] = real_load.get(analyst, 0) + 1
+                        daily_assigned[analyst] = daily_assigned.get(analyst, 0) + 1
+                else:
+                    # Grupo entero a un analista
+                    analyst = _pick_best_analyst(analysts, real_load, daily_assigned, max_cap, daily_cap,
+                                                 severity=g["severity"], busy_analysts=busy_analysts)
+                    plan[analyst] = {"ids": ids, "nums": nums}
+                    real_load[analyst] = real_load.get(analyst, 0) + len(ids)
+                    daily_assigned[analyst] = daily_assigned.get(analyst, 0) + len(ids)
+
+                # Ejecutar asignaciones planificadas (una llamada API por analista)
+                for analyst, batch in plan.items():
+                    batch_ids = batch["ids"]
+                    batch_nums = batch["nums"]
+                    nums_str = ", ".join(batch_nums)
+                    ok, msg, assigned_ids = assign_tickets(batch_ids, analyst)
+                    actual = len(assigned_ids)
+                    failed = len(batch_ids) - actual
+                    if ok:
+                        # Corregir contadores con la cantidad real asignada
+                        if failed > 0:
+                            real_load[analyst] = real_load.get(analyst, 0) - failed
+                            daily_assigned[analyst] = daily_assigned.get(analyst, 0) - failed
+
+                        with auto_assign_lock:
+                            auto_assign_state["daily_assigned"][analyst] = daily_assigned[analyst]
+                            if analyst not in auto_assign_state["daily_assigned_ids"]:
+                                auto_assign_state["daily_assigned_ids"][analyst] = []
+                            auto_assign_state["daily_assigned_ids"][analyst].extend(assigned_ids)
+                            _save_daily_state()
+
+                        auto_assign_log(
+                            f"[{sev}] {actual} ticket(s) ({customer}) → "
+                            f"{analyst.split('@')[0]} (hoy: {daily_assigned[analyst]}, "
+                            f"pendientes: {real_load[analyst]}) | Nº: {nums_str}"
+                        )
+                        if failed > 0:
+                            auto_assign_log(
+                                f"⚠ {failed} de {len(batch_ids)} fallaron para "
+                                f"{analyst.split('@')[0]}: {msg}"
+                            )
+                        assigned_total += actual
+                        # Notificar a Teams y email si es CRITICAL o HIGH
+                        if g["severity"] in ("critical", "high") and actual > 0:
+                            send_teams_notification(
+                                g["severity"], actual, customer,
+                                analyst, batch_nums, assigned_ids,
+                                titles=g.get("titles"),
+                                pending_count=real_load.get(analyst, 0),
+                            )
+                    else:
+                        # Revertir contadores locales si falla todo
+                        real_load[analyst] = real_load.get(analyst, 0) - len(batch_ids)
+                        daily_assigned[analyst] = daily_assigned.get(analyst, 0) - len(batch_ids)
+                        auto_assign_log(
+                            f"Error asignando a {analyst.split('@')[0]} ({customer}) "
+                            f"[Nº {nums_str}]: {msg}"
+                        )
+
+            if assigned_total:
+                auto_assign_log(f"Ciclo completado: {assigned_total} ticket(s) asignados")
+        except Exception as e:
+            auto_assign_log(f"Error: {e}")
+
+
+# Start background thread
+_worker = threading.Thread(target=auto_assign_worker, daemon=True)
+_worker.start()
+
+
+def _shutdown_hook():
+    """Cierra limpiamente el log de sesión al detener el proceso."""
+    with auto_assign_lock:
+        if auto_assign_state["enabled"]:
+            auto_assign_state["enabled"] = False
+    _close_session_log()
+
+
+atexit.register(_shutdown_hook)
+
+
+@app.route("/")
+def index():
+    """Página principal: lista de tickets nuevos con paginación."""
+    page = request.args.get("page", 1, type=int)
+    per_page = request.args.get("per_page", get_config()["per_page"], type=int)
+    per_page = max(10, min(per_page, 500))  # clamp between 10 and 500
+    if page < 1:
+        page = 1
+
+    tickets = []
+    total_tickets = 0
+    error = None
+    try:
+        tickets, total_tickets = get_new_tickets(page=page, per_page=per_page)
+    except Exception as e:
+        error = f"Error conectando a la API de OTRS: {e}"
+
+    total_pages = max(1, math.ceil(total_tickets / per_page))
+    if page > total_pages:
+        page = total_pages
+
+    with auto_assign_lock:
+        auto_enabled = auto_assign_state["enabled"]
+        auto_log = list(auto_assign_state["log"])
+        auto_stopped_msg = auto_assign_state.get("stopped_msg")
+
+    return render_template(
+        "index.html",
+        tickets=tickets,
+        analysts=get_analysts(),
+        analysts_n2=get_analysts_n2(),
+        analysts_n3=get_analysts_n3(),
+        analysts_n4=get_analysts_n4(),
+        error=error,
+        page=page,
+        total_pages=total_pages,
+        total_tickets=total_tickets,
+        per_page=per_page,
+        auto_enabled=auto_enabled,
+        auto_log=auto_log,
+        auto_stopped_msg=auto_stopped_msg,
+    )
+
+
+@app.route("/assign", methods=["POST"])
+def assign():
+    """Asigna los tickets seleccionados al analista elegido."""
+    ticket_ids = request.form.getlist("ticket_ids")
+    analyst = request.form.get("analyst", "")
+
+    if not ticket_ids:
+        return render_template(
+            "result.html", success=False, message="No seleccionaste ningún ticket."
+        )
+
+    if analyst not in get_all_analysts():
+        return render_template(
+            "result.html", success=False, message=f"Analista '{analyst}' no válido."
+        )
+
+    try:
+        ticket_ids = [int(tid) for tid in ticket_ids]
+    except ValueError:
+        return render_template(
+            "result.html", success=False, message="IDs de ticket no válidos."
+        )
+
+    success, message, _ = assign_tickets(ticket_ids, analyst)
+    return render_template("result.html", success=success, message=message)
+
+
+@app.route("/analysts")
+def analysts_view():
+    """Panel de analistas: tickets pendientes por analista."""
+    analyst_data = {}
+    total_pending = 0
+    error = None
+    analysts = get_analysts()
+    stale_info = {}
+    reply_info = {}
+    try:
+        analyst_data = get_analyst_pending_tickets(analysts)
+        total_pending = sum(d["count"] for d in analyst_data.values())
+
+        # Construir reply_info desde los datos ya calculados por get_analyst_pending_tickets
+        for a, info in analyst_data.items():
+            replied = sum(1 for t in info.get("tickets", []) if t.get("replied"))
+            reply_info[a] = {
+                "total_pending": info["count"],
+                "replied": replied,
+                "unreplied": info["count"] - replied,
+            }
+
+        # Calcular tickets estancados (solo los NO tratados)
+        cfg = get_config()
+        for a, info in analyst_data.items():
+            stale = 0
+            for t in info.get("tickets", []):
+                if t.get("replied"):
+                    continue
+                ref = t.get("last_agent_activity") or t.get("create_time")
+                if ref and _work_hours_elapsed(ref) > cfg["stale_hours"]:
+                    stale += 1
+            stale_info[a] = stale
+    except Exception as e:
+        error = f"Error conectando a la API de OTRS: {e}"
+
+    return render_template(
+        "analysts.html",
+        analyst_data=analyst_data,
+        analysts=analysts,
+        total_pending=total_pending,
+        error=error,
+        stale_info=stale_info,
+        stale_hours=get_config()["stale_hours"],
+        max_load_cap=get_config()["max_load_cap"],
+        reply_info=reply_info,
+        schedule_roles=get_busy_analysts(analysts),
+        today_schedule=get_today_schedule(),
+    )
+
+
+def _parse_log_stats(lines):
+    """Extrae estadísticas de un log de sesión."""
+    import re
+    stats = {
+        "total_ciclos": 0,
+        "total_asignados": 0,
+        "por_analista": {},      # {nombre: count}
+        "por_severidad": {},     # {sev: count}
+        "duracion": "",
+        "inicio": "",
+        "fin": "",
+        "tickets_detectados": 0,  # total from "Ciclo: N tickets"
+        "por_hora": {},           # {"08": count, "09": count, ...}
+        "asignaciones": [],       # [{hora, sev, count, analyst, customer, tickets}, ...]
+    }
+
+    re_assign = re.compile(
+        r'\[(\w+)\]\s+(\d+)\s+ticket\(s\)\s+\((.+?)\)\s+→\s+(\S+)\s+\('
+    )
+    re_ticket_nums = re.compile(r'Nº:\s*(.+)$')
+    re_ciclo = re.compile(r'Ciclo:\s+(\d+)\s+tickets?\s+→')
+    re_completado = re.compile(r'Ciclo completado:\s+(\d+)\s+ticket')
+    re_ts = re.compile(r'^\[(\d{2}):(\d{2}):(\d{2})\]')
+
+    for line in lines:
+        if line.startswith("Inicio:"):
+            stats["inicio"] = line.split("Inicio:", 1)[1].strip()
+        elif line.startswith("Fin:"):
+            stats["fin"] = line.split("Fin:", 1)[1].strip()
+
+        m_ciclo = re_ciclo.search(line)
+        if m_ciclo:
+            stats["total_ciclos"] += 1
+            stats["tickets_detectados"] += int(m_ciclo.group(1))
+
+        m_comp = re_completado.search(line)
+        if m_comp:
+            stats["total_asignados"] += int(m_comp.group(1))
+
+        m_assign = re_assign.search(line)
+        if m_assign:
+            sev = m_assign.group(1)
+            count = int(m_assign.group(2))
+            customer = m_assign.group(3)
+            analyst = m_assign.group(4)
+            stats["por_analista"][analyst] = stats["por_analista"].get(analyst, 0) + count
+            stats["por_severidad"][sev] = stats["por_severidad"].get(sev, 0) + count
+            # Hora de la asignación
+            m_ts = re_ts.match(line)
+            hora = m_ts.group(1) if m_ts else "??"
+            stats["por_hora"][hora] = stats["por_hora"].get(hora, 0) + count
+            # Extraer números de ticket
+            ticket_nums = []
+            m_nums = re_ticket_nums.search(line)
+            if m_nums:
+                ticket_nums = [n.strip() for n in m_nums.group(1).split(",") if n.strip()]
+            stats["asignaciones"].append({
+                "hora": f"{hora}:{m_ts.group(2)}" if m_ts else "??:??",
+                "sev": sev, "count": count,
+                "analyst": analyst, "customer": customer,
+                "tickets": ticket_nums,
+            })
+
+    # Calcular duración
+    if stats["inicio"] and stats["fin"]:
+        try:
+            from datetime import datetime
+            fmt = "%d/%m/%Y %H:%M:%S"
+            t0 = datetime.strptime(stats["inicio"], fmt)
+            t1 = datetime.strptime(stats["fin"], fmt)
+            delta = t1 - t0
+            total_min = int(delta.total_seconds() // 60)
+            h, m = divmod(total_min, 60)
+            stats["duracion"] = f"{h}h {m:02d}m" if h else f"{m}m"
+        except Exception:
+            pass
+
+    # Ordenar analistas por cantidad desc
+    stats["por_analista"] = dict(
+        sorted(stats["por_analista"].items(), key=lambda x: x[1], reverse=True)
+    )
+
+    return stats
+
+
+@app.route("/historico")
+def historico_view():
+    """Visualizador de logs históricos de sesiones de auto-asignación."""
+    tree = []  # [(year, [(month_name, [log_info, ...])])]
+    if os.path.isdir(HISTORICO_DIR):
+        years = sorted(os.listdir(HISTORICO_DIR), reverse=True)
+        for y in years:
+            year_path = os.path.join(HISTORICO_DIR, y)
+            if not os.path.isdir(year_path):
+                continue
+            months_data = []
+            month_dirs = sorted(os.listdir(year_path), reverse=True)
+            for m in month_dirs:
+                month_path = os.path.join(year_path, m)
+                if not os.path.isdir(month_path):
+                    continue
+                logs = []
+                for f in sorted(os.listdir(month_path), reverse=True):
+                    if not f.endswith(".log"):
+                        continue
+                    # Parse filename: DD_HHMM-HHMM.log
+                    name = f[:-4]  # strip .log
+                    parts = name.split("_", 1)
+                    day = parts[0] if parts else name
+                    hours = parts[1].replace("-", " → ") if len(parts) > 1 else ""
+                    # Format hours: 0854 → 1730  →  08:54 → 17:30
+                    if hours:
+                        h = hours.replace(" → ", "-")
+                        segments = h.split("-")
+                        if len(segments) == 2 and len(segments[0]) == 4 and len(segments[1]) == 4:
+                            hours = f"{segments[0][:2]}:{segments[0][2:]} → {segments[1][:2]}:{segments[1][2:]}"
+                    rel_path = f"{y}/{m}/{f}"
+                    logs.append({"path": rel_path, "day": day, "hours": hours})
+                if logs:
+                    # Clean month name: "02-febrero" → "Febrero"
+                    month_label = m.split("-", 1)[1].capitalize() if "-" in m else m
+                    months_data.append((month_label, logs))
+            if months_data:
+                tree.append((y, months_data))
+
+    # Selected file
+    selected = request.args.get("file", "")
+    lines = []
+    selected_label = ""
+    if selected:
+        # Sanitize: prevent path traversal
+        safe = selected.replace("\\", "/")
+        if ".." not in safe:
+            full_path = os.path.join(HISTORICO_DIR, safe)
+            if os.path.isfile(full_path) and full_path.startswith(HISTORICO_DIR):
+                try:
+                    with open(full_path, "r", encoding="utf-8") as f:
+                        lines = [l.rstrip() for l in f.readlines()]
+                    selected_label = os.path.basename(full_path)
+                except Exception:
+                    pass
+
+    stats = _parse_log_stats(lines) if lines else {}
+
+    return render_template(
+        "historico.html",
+        tree=tree,
+        selected=selected,
+        selected_label=selected_label,
+        lines=lines,
+        stats=stats,
+    )
+
+
+def _read_log_safe(rel_path):
+    """Lee un fichero de log con validación de path traversal. Retorna lista de lineas o None."""
+    safe = rel_path.replace("\\", "/")
+    if ".." in safe:
+        return None
+    full_path = os.path.join(HISTORICO_DIR, safe)
+    if not os.path.isfile(full_path) or not full_path.startswith(HISTORICO_DIR):
+        return None
+    try:
+        with open(full_path, "r", encoding="utf-8") as f:
+            return [l.rstrip() for l in f.readlines()]
+    except Exception:
+        return None
+
+
+@app.route("/api/historico/log")
+def api_historico_log():
+    """AJAX: devuelve contenido y stats de un log."""
+    file_path = request.args.get("file", "")
+    lines = _read_log_safe(file_path) if file_path else None
+    if lines is None:
+        return jsonify({"error": "Archivo no encontrado"}), 404
+    stats = _parse_log_stats(lines)
+    # Comprobar si es la sesión activa
+    with auto_assign_lock:
+        active_file = auto_assign_state.get("session_log_file", "")
+    is_active = bool(active_file and file_path.replace("/", os.sep) in (active_file or ""))
+    return jsonify({"lines": lines, "stats": stats, "is_active": is_active,
+                     "label": os.path.basename(file_path)})
+
+
+@app.route("/api/historico/summary")
+def api_historico_summary():
+    """Dashboard: stats agregadas de todas las sesiones de un mes (o todas)."""
+    year = request.args.get("year", "")
+    month = request.args.get("month", "")
+
+    # Recopilar todos los logs del periodo
+    all_stats = []
+    if not os.path.isdir(HISTORICO_DIR):
+        return jsonify({"sessions": 0})
+
+    years = [year] if year else sorted(os.listdir(HISTORICO_DIR), reverse=True)
+    for y in years:
+        year_path = os.path.join(HISTORICO_DIR, y)
+        if not os.path.isdir(year_path):
+            continue
+        month_dirs = [month] if month else sorted(os.listdir(year_path))
+        for m in month_dirs:
+            month_path = os.path.join(year_path, m)
+            if not os.path.isdir(month_path):
+                continue
+            for f in sorted(os.listdir(month_path)):
+                if not f.endswith(".log"):
+                    continue
+                fpath = os.path.join(month_path, f)
+                try:
+                    with open(fpath, "r", encoding="utf-8") as fh:
+                        lines = [l.rstrip() for l in fh.readlines()]
+                    s = _parse_log_stats(lines)
+                    s["file"] = os.path.join(y, m, f)
+                    s["filename"] = f
+                    all_stats.append(s)
+                except Exception:
+                    pass
+
+    # Agregar
+    agg = {
+        "sessions": len(all_stats),
+        "total_asignados": sum(s["total_asignados"] for s in all_stats),
+        "total_ciclos": sum(s["total_ciclos"] for s in all_stats),
+        "total_detectados": sum(s["tickets_detectados"] for s in all_stats),
+        "por_analista": {},
+        "por_severidad": {},
+        "por_hora": {},
+        "por_dia": [],  # [{date, label, assigned, detected}]
+    }
+    for s in all_stats:
+        for a, c in s.get("por_analista", {}).items():
+            agg["por_analista"][a] = agg["por_analista"].get(a, 0) + c
+        for sv, c in s.get("por_severidad", {}).items():
+            agg["por_severidad"][sv] = agg["por_severidad"].get(sv, 0) + c
+        for h, c in s.get("por_hora", {}).items():
+            agg["por_hora"][h] = agg["por_hora"].get(h, 0) + c
+        # Día de la sesión (del filename DD_HHMM-HHMM.log)
+        fname = s.get("filename", "")
+        day_part = fname.split("_")[0] if "_" in fname else ""
+        hours_part = fname[:-4].split("_", 1)[1] if "_" in fname else ""
+        agg["por_dia"].append({
+            "file": s["file"],
+            "day": day_part,
+            "hours": hours_part,
+            "assigned": s["total_asignados"],
+            "detected": s["tickets_detectados"],
+            "ciclos": s["total_ciclos"],
+        })
+
+    # Ordenar
+    agg["por_analista"] = dict(sorted(agg["por_analista"].items(), key=lambda x: x[1], reverse=True))
+    agg["por_dia"].sort(key=lambda x: x["file"])
+    return jsonify(agg)
+
+
+@app.route("/api/historico/compare")
+def api_historico_compare():
+    """Compara N sesiones seleccionadas. Devuelve datos para gráfico."""
+    files = request.args.getlist("files")
+    if not files:
+        return jsonify({"error": "No files"}), 400
+    sessions = []
+    all_analysts = set()
+    all_sevs = set()
+    for fp in files[:10]:  # max 10
+        lines = _read_log_safe(fp)
+        if lines is None:
+            continue
+        s = _parse_log_stats(lines)
+        label = os.path.basename(fp)[:-4] if fp.endswith(".log") else fp
+        # Format label: 25_0800-1730 → 25 (08:00-17:30)
+        parts = label.split("_", 1)
+        if len(parts) == 2 and len(parts[1]) >= 9:
+            h = parts[1]
+            label = f"{parts[0]} ({h[:2]}:{h[2:4]}-{h[5:7]}:{h[7:9]})"
+        sessions.append({"label": label, "file": fp, "stats": s})
+        all_analysts.update(s.get("por_analista", {}).keys())
+        all_sevs.update(s.get("por_severidad", {}).keys())
+    return jsonify({"sessions": sessions, "analysts": sorted(all_analysts),
+                     "severities": sorted(all_sevs)})
+
+
+@app.route("/api/historico/export")
+def api_historico_export():
+    """Exporta las stats de una sesión como Excel (.xlsx) con estilo y gráficos."""
+    import io
+    from openpyxl import Workbook
+    from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
+    from openpyxl.chart import BarChart, PieChart, Reference
+    from openpyxl.chart.label import DataLabelList
+    from openpyxl.chart.series import DataPoint
+    from openpyxl.utils import get_column_letter
+
+    file_path = request.args.get("file", "")
+    lines = _read_log_safe(file_path) if file_path else None
+    if lines is None:
+        return "Archivo no encontrado", 404
+    stats = _parse_log_stats(lines)
+
+    OTRS_BASE = "https://otrs.alhambra-eidos.es/otrs/index.pl?Action=AgentTicketZoom;TicketNumber="
+
+    # ── Paleta de colores ──
+    PRIMARY = "5B6273"
+    PRIMARY_DARK = "474D5E"
+    ACCENT = "BF8D07"
+    ACCENT_LIGHT = "D9A51A"
+    BG = "F6F7F6"
+    WHITE = "FFFFFF"
+    TEXT_DARK = "2D2F36"
+    TEXT_LIGHT = "6B6E7A"
+    BORDER_CLR = "E2E3E5"
+
+    SEV_COLORS = {
+        "CRITICAL": "7B1FA2", "HIGH": "C62828",
+        "MEDIUM": "E65100", "LOW": "2E7D32",
+    }
+
+    # ── Estilos reutilizables ──
+    thin_border = Border(
+        left=Side(style="thin", color=BORDER_CLR),
+        right=Side(style="thin", color=BORDER_CLR),
+        top=Side(style="thin", color=BORDER_CLR),
+        bottom=Side(style="thin", color=BORDER_CLR),
+    )
+    header_font = Font(name="Calibri", bold=True, color=WHITE, size=11)
+    header_fill = PatternFill(start_color=PRIMARY, end_color=PRIMARY, fill_type="solid")
+    header_align = Alignment(horizontal="center", vertical="center")
+    accent_font = Font(name="Calibri", bold=True, color=ACCENT, size=12)
+    title_font = Font(name="Calibri", bold=True, color=PRIMARY_DARK, size=14)
+    subtitle_font = Font(name="Calibri", bold=True, color=PRIMARY, size=11)
+    data_font = Font(name="Calibri", color=TEXT_DARK, size=11)
+    muted_font = Font(name="Calibri", color=TEXT_LIGHT, size=10)
+    data_align = Alignment(horizontal="center", vertical="center")
+    left_align = Alignment(horizontal="left", vertical="center")
+    wrap_align = Alignment(horizontal="left", vertical="center", wrap_text=True)
+    accent_fill = PatternFill(start_color=ACCENT, end_color=ACCENT, fill_type="solid")
+    bg_fill = PatternFill(start_color=BG, end_color=BG, fill_type="solid")
+    white_fill = PatternFill(start_color=WHITE, end_color=WHITE, fill_type="solid")
+    link_font = Font(name="Calibri", color="1565C0", underline="single", size=10)
+
+    def style_header_row(ws, row, cols):
+        for c in range(1, cols + 1):
+            cell = ws.cell(row=row, column=c)
+            cell.font = header_font
+            cell.fill = header_fill
+            cell.alignment = header_align
+            cell.border = thin_border
+
+    def style_data_cell(ws, row, col, center=True):
+        cell = ws.cell(row=row, column=col)
+        cell.font = data_font
+        cell.alignment = data_align if center else left_align
+        cell.border = thin_border
+        if row % 2 == 0:
+            cell.fill = bg_fill
+        else:
+            cell.fill = white_fill
+        return cell
+
+    wb = Workbook()
+
+    # ════════════════════════════════════════════════
+    # HOJA 1: Resumen
+    # ════════════════════════════════════════════════
+    ws1 = wb.active
+    ws1.title = "Resumen"
+    ws1.sheet_properties.tabColor = PRIMARY
+
+    # Título
+    ws1.merge_cells("A1:D1")
+    c = ws1["A1"]
+    c.value = "OTRS BOT — Informe de Sesión"
+    c.font = Font(name="Calibri", bold=True, color=WHITE, size=16)
+    c.fill = PatternFill(start_color=PRIMARY_DARK, end_color=PRIMARY_DARK, fill_type="solid")
+    c.alignment = Alignment(horizontal="center", vertical="center")
+    ws1.row_dimensions[1].height = 36
+
+    # Subtítulo
+    ws1.merge_cells("A2:D2")
+    c = ws1["A2"]
+    c.value = os.path.basename(file_path)
+    c.font = Font(name="Calibri", color=WHITE, size=11)
+    c.fill = PatternFill(start_color=PRIMARY, end_color=PRIMARY, fill_type="solid")
+    c.alignment = Alignment(horizontal="center", vertical="center")
+    ws1.row_dimensions[2].height = 24
+
+    # Ficha resumen — KPIs destacados
+    ws1.row_dimensions[3].height = 6  # spacer
+
+    kpi_labels = ["Asignados", "Detectados", "Ciclos", "Duración"]
+    kpi_values = [
+        stats.get("total_asignados", 0),
+        stats.get("tickets_detectados", 0),
+        stats.get("total_ciclos", 0),
+        stats.get("duracion", "—"),
+    ]
+    for i, (lbl, val) in enumerate(zip(kpi_labels, kpi_values), start=1):
+        cell_val = ws1.cell(row=4, column=i, value=val)
+        cell_val.font = Font(name="Calibri", bold=True, color=ACCENT, size=18)
+        cell_val.alignment = Alignment(horizontal="center", vertical="center")
+        cell_val.border = thin_border
+        cell_val.fill = white_fill
+        cell_lbl = ws1.cell(row=5, column=i, value=lbl)
+        cell_lbl.font = Font(name="Calibri", color=TEXT_LIGHT, size=9)
+        cell_lbl.alignment = Alignment(horizontal="center", vertical="center")
+        cell_lbl.border = thin_border
+        cell_lbl.fill = white_fill
+    ws1.row_dimensions[4].height = 32
+    ws1.row_dimensions[5].height = 18
+
+    # Info de sesión
+    resumen_data = [
+        ("Sesión", os.path.basename(file_path)),
+        ("Inicio", stats.get("inicio", "")),
+        ("Fin", stats.get("fin", "")),
+    ]
+    start_row = 7
+    for i, (label, value) in enumerate(resumen_data, start=start_row):
+        cl = ws1.cell(row=i, column=1, value=label)
+        cl.font = subtitle_font
+        cl.alignment = left_align
+        cl.border = thin_border
+        cl.fill = bg_fill
+        cv = ws1.cell(row=i, column=2, value=value)
+        cv.font = data_font
+        cv.alignment = data_align
+        cv.border = thin_border
+        cv.fill = white_fill
+
+    ws1.column_dimensions["A"].width = 22
+    ws1.column_dimensions["B"].width = 28
+    ws1.column_dimensions["C"].width = 22
+    ws1.column_dimensions["D"].width = 22
+
+    # ── Tabla: por analista ──
+    row_offset = start_row + len(resumen_data) + 1
+    ws1.cell(row=row_offset, column=1, value="Asignaciones por Analista").font = title_font
+    row_offset += 1
+    an_headers = ["Analista", "Tickets asignados", "% del total"]
+    for i, h in enumerate(an_headers, 1):
+        ws1.cell(row=row_offset, column=i, value=h)
+    style_header_row(ws1, row_offset, 3)
+    ws1.row_dimensions[row_offset].height = 26
+    row_offset += 1
+    total_assigned = stats.get("total_asignados", 0) or 1
+    for analyst, count in stats.get("por_analista", {}).items():
+        name_parts = analyst.split("@")[0].replace(".", " ").title()
+        style_data_cell(ws1, row_offset, 1, center=False).value = name_parts
+        style_data_cell(ws1, row_offset, 2).value = count
+        pct_cell = style_data_cell(ws1, row_offset, 3)
+        pct_cell.value = count / total_assigned
+        pct_cell.number_format = '0.0%'
+        row_offset += 1
+
+    # ── Tabla: por severidad ──
+    row_offset += 1
+    ws1.cell(row=row_offset, column=1, value="Distribución por Severidad").font = title_font
+    row_offset += 1
+    sev_headers = ["Severidad", "Tickets", "% del total"]
+    for i, h in enumerate(sev_headers, 1):
+        ws1.cell(row=row_offset, column=i, value=h)
+    style_header_row(ws1, row_offset, 3)
+    ws1.row_dimensions[row_offset].height = 26
+    row_offset += 1
+    for sev, count in stats.get("por_severidad", {}).items():
+        c1 = style_data_cell(ws1, row_offset, 1, center=False)
+        c1.value = sev
+        sev_color = SEV_COLORS.get(sev.upper(), PRIMARY)
+        c1.font = Font(name="Calibri", bold=True, color=sev_color, size=11)
+        style_data_cell(ws1, row_offset, 2).value = count
+        pct_cell = style_data_cell(ws1, row_offset, 3)
+        pct_cell.value = count / total_assigned
+        pct_cell.number_format = '0.0%'
+        row_offset += 1
+
+    # ── Tabla: por hora ──
+    por_hora = stats.get("por_hora", {})
+    if por_hora:
+        row_offset += 1
+        ws1.cell(row=row_offset, column=1, value="Actividad por Hora").font = title_font
+        row_offset += 1
+        hr_headers = ["Hora", "Tickets"]
+        for i, h in enumerate(hr_headers, 1):
+            ws1.cell(row=row_offset, column=i, value=h)
+        style_header_row(ws1, row_offset, 2)
+        ws1.row_dimensions[row_offset].height = 26
+        row_offset += 1
+        for hora, cnt in sorted(por_hora.items()):
+            style_data_cell(ws1, row_offset, 1).value = f"{hora}:00"
+            style_data_cell(ws1, row_offset, 2).value = cnt
+            row_offset += 1
+
+    # ════════════════════════════════════════════════
+    # HOJA 2: Detalle de Asignaciones
+    # ════════════════════════════════════════════════
+    ws2 = wb.create_sheet("Detalle")
+    ws2.sheet_properties.tabColor = ACCENT
+
+    # Título
+    ws2.merge_cells("A1:G1")
+    c = ws2["A1"]
+    c.value = "Detalle de Asignaciones"
+    c.font = Font(name="Calibri", bold=True, color=WHITE, size=14)
+    c.fill = PatternFill(start_color=ACCENT, end_color=ACCENT, fill_type="solid")
+    c.alignment = Alignment(horizontal="center", vertical="center")
+    ws2.row_dimensions[1].height = 32
+
+    headers = ["#", "Hora", "Severidad", "Tickets", "Analista", "Cliente", "Abrir en OTRS"]
+    for i, h in enumerate(headers, 1):
+        ws2.cell(row=2, column=i, value=h)
+    style_header_row(ws2, 2, len(headers))
+    ws2.row_dimensions[2].height = 26
+
+    asignaciones = stats.get("asignaciones", [])
+    detail_row = 3
+    for assign_idx, a in enumerate(asignaciones):
+        ticket_nums = a.get("tickets", [])
+        if not ticket_nums:
+            # Single row sin tickets detallados
+            style_data_cell(ws2, detail_row, 1).value = assign_idx + 1
+            style_data_cell(ws2, detail_row, 2).value = a["hora"]
+            sev_cell = style_data_cell(ws2, detail_row, 3, center=False)
+            sev_cell.value = a["sev"]
+            sev_clr = SEV_COLORS.get(a["sev"].upper(), PRIMARY)
+            sev_cell.font = Font(name="Calibri", bold=True, color=sev_clr, size=11)
+            style_data_cell(ws2, detail_row, 4).value = a["count"]
+            name_parts = a["analyst"].split("@")[0].replace(".", " ").title()
+            style_data_cell(ws2, detail_row, 5, center=False).value = name_parts
+            style_data_cell(ws2, detail_row, 6, center=False).value = a["customer"]
+            style_data_cell(ws2, detail_row, 7).value = "—"
+            detail_row += 1
+        else:
+            # One row per ticket number for clickable links
+            for t_idx, tnum in enumerate(ticket_nums):
+                style_data_cell(ws2, detail_row, 1).value = assign_idx + 1
+                style_data_cell(ws2, detail_row, 2).value = a["hora"]
+                sev_cell = style_data_cell(ws2, detail_row, 3, center=False)
+                sev_cell.value = a["sev"]
+                sev_clr = SEV_COLORS.get(a["sev"].upper(), PRIMARY)
+                sev_cell.font = Font(name="Calibri", bold=True, color=sev_clr, size=11)
+                style_data_cell(ws2, detail_row, 4).value = 1
+                name_parts = a["analyst"].split("@")[0].replace(".", " ").title()
+                style_data_cell(ws2, detail_row, 5, center=False).value = name_parts
+                style_data_cell(ws2, detail_row, 6, center=False).value = a["customer"]
+                # Enlace OTRS
+                link_cell = style_data_cell(ws2, detail_row, 7)
+                link_cell.value = f"Ticket {tnum}"
+                link_cell.hyperlink = f"{OTRS_BASE}{tnum}"
+                link_cell.font = link_font
+                detail_row += 1
+
+    ws2.column_dimensions["A"].width = 5
+    ws2.column_dimensions["B"].width = 10
+    ws2.column_dimensions["C"].width = 14
+    ws2.column_dimensions["D"].width = 10
+    ws2.column_dimensions["E"].width = 24
+    ws2.column_dimensions["F"].width = 16
+    ws2.column_dimensions["G"].width = 28
+
+    # Fila de totales
+    if asignaciones:
+        total_r = detail_row
+        dark_fill = PatternFill(start_color=PRIMARY_DARK, end_color=PRIMARY_DARK, fill_type="solid")
+        dark_font = Font(name="Calibri", bold=True, color=WHITE, size=11)
+        for cc in range(1, len(headers) + 1):
+            cell = ws2.cell(row=total_r, column=cc)
+            cell.fill = dark_fill
+            cell.border = thin_border
+            cell.font = dark_font
+            cell.alignment = data_align
+        ws2.cell(row=total_r, column=3, value="TOTAL").alignment = Alignment(
+            horizontal="right", vertical="center")
+        total_cell = ws2.cell(row=total_r, column=4,
+                              value=sum(a["count"] for a in asignaciones))
+        total_cell.font = Font(name="Calibri", bold=True, color=WHITE, size=12)
+
+    # ════════════════════════════════════════════════
+    # HOJA 3: Log Completo
+    # ════════════════════════════════════════════════
+    ws_log = wb.create_sheet("Log")
+    ws_log.sheet_properties.tabColor = TEXT_LIGHT
+
+    ws_log.merge_cells("A1:B1")
+    c = ws_log["A1"]
+    c.value = "Log Completo de Sesión"
+    c.font = Font(name="Calibri", bold=True, color=WHITE, size=14)
+    c.fill = PatternFill(start_color=PRIMARY, end_color=PRIMARY, fill_type="solid")
+    c.alignment = Alignment(horizontal="center", vertical="center")
+    ws_log.row_dimensions[1].height = 30
+
+    ws_log.cell(row=2, column=1, value="Línea")
+    ws_log.cell(row=2, column=2, value="Contenido")
+    style_header_row(ws_log, 2, 2)
+
+    for i, line in enumerate(lines, start=3):
+        ws_log.cell(row=i, column=1, value=i - 2).font = muted_font
+        ws_log.cell(row=i, column=1).alignment = data_align
+        ws_log.cell(row=i, column=1).border = thin_border
+        # Escapar líneas que Excel interpreta como fórmulas
+        safe_line = line
+        if safe_line and safe_line[0] in ('=', '+', '-', '@'):
+            safe_line = "'" + safe_line
+        lc = ws_log.cell(row=i, column=2)
+        lc.value = safe_line
+        lc.data_type = 's'
+        lc.number_format = '@'
+        lc.font = Font(name="Consolas", color=TEXT_DARK, size=9)
+        lc.alignment = left_align
+        lc.border = thin_border
+        if i % 2 == 0:
+            ws_log.cell(row=i, column=1).fill = bg_fill
+            lc.fill = bg_fill
+
+    ws_log.column_dimensions["A"].width = 8
+    ws_log.column_dimensions["B"].width = 120
+
+    # ════════════════════════════════════════════════
+    # HOJA 4: Gráficos
+    # ════════════════════════════════════════════════
+    ws3 = wb.create_sheet("Gráficos")
+    ws3.sheet_properties.tabColor = "2E7D32"
+
+    # Layout: gráficos en cuadrícula 2 columnas
+    # Columna C (col 3) y columna O (col 15) → 12 columnas de separación
+    # Cada gráfico ocupa 11 columnas y 26 filas
+    CHART_W = 18   # ancho en cm-ish openpyxl units
+    CHART_H = 14   # alto
+    CHART_ROW_SPAN = 28  # filas que reservar entre filas de gráficos
+    COL_1 = "C"    # primera columna de gráficos
+    COL_2 = "O"    # segunda columna de gráficos
+
+    # ── Datos auxiliares (columnas A-B, ocultos al lado de los gráficos) ──
+    # Bloque 1: Severidad
+    ws3.cell(row=1, column=1, value="Severidad").font = subtitle_font
+    ws3.cell(row=1, column=2, value="Tickets").font = subtitle_font
+    sev_data = stats.get("por_severidad", {})
+    for i, (sev, cnt) in enumerate(sev_data.items(), start=2):
+        ws3.cell(row=i, column=1, value=sev).font = data_font
+        ws3.cell(row=i, column=2, value=cnt).font = data_font
+    chart_sev_end = 1 + len(sev_data)
+
+    # Bloque 2: Analistas
+    analyst_data = stats.get("por_analista", {})
+    a_data_start = chart_sev_end + 2
+    ws3.cell(row=a_data_start, column=1, value="Analista").font = subtitle_font
+    ws3.cell(row=a_data_start, column=2, value="Tickets").font = subtitle_font
+    for i, (analyst, cnt) in enumerate(analyst_data.items(), start=a_data_start + 1):
+        name = analyst.split("@")[0].replace(".", " ").title()
+        ws3.cell(row=i, column=1, value=name).font = data_font
+        ws3.cell(row=i, column=2, value=cnt).font = data_font
+    a_data_end = a_data_start + len(analyst_data)
+
+    # Bloque 3: Horas
+    por_hora = stats.get("por_hora", {})
+    h_data_start = a_data_end + 2
+    h_data_end = h_data_start
+    if por_hora:
+        ws3.cell(row=h_data_start, column=1, value="Hora").font = subtitle_font
+        ws3.cell(row=h_data_start, column=2, value="Tickets").font = subtitle_font
+        sorted_hours = sorted(por_hora.items())
+        for i, (hora, cnt) in enumerate(sorted_hours, start=h_data_start + 1):
+            ws3.cell(row=i, column=1, value=f"{hora}:00").font = data_font
+            ws3.cell(row=i, column=2, value=cnt).font = data_font
+        h_data_end = h_data_start + len(sorted_hours)
+
+    # ── Gráfico 1: Pie severidad → C1 ──
+    if sev_data:
+        pie = PieChart()
+        pie.title = "Distribución por Severidad"
+        pie.style = 10
+        pie.width = CHART_W
+        pie.height = CHART_H
+        labels = Reference(ws3, min_col=1, min_row=2, max_row=chart_sev_end)
+        data_ref = Reference(ws3, min_col=2, min_row=1, max_row=chart_sev_end)
+        pie.add_data(data_ref, titles_from_data=True)
+        pie.set_categories(labels)
+        pie.dataLabels = DataLabelList()
+        pie.dataLabels.showPercent = True
+        pie.dataLabels.showVal = True
+        pie.dataLabels.showCatName = True
+        sev_list = list(sev_data.keys())
+        for idx_s, sev_key in enumerate(sev_list):
+            clr = SEV_COLORS.get(sev_key.upper(), PRIMARY)
+            pt = DataPoint(idx=idx_s)
+            pt.graphicalProperties.solidFill = clr
+            pie.series[0].data_points.append(pt)
+        ws3.add_chart(pie, f"{COL_1}1")
+
+    # ── Gráfico 2: Bar analistas → O1 ──
+    if analyst_data:
+        bar = BarChart()
+        bar.type = "col"
+        bar.title = "Tickets por Analista"
+        bar.style = 10
+        bar.width = CHART_W
+        bar.height = CHART_H
+        bar.y_axis.title = "Tickets"
+        bar.x_axis.title = "Analista"
+        data_ref = Reference(ws3, min_col=2, min_row=a_data_start,
+                             max_row=a_data_end)
+        cats = Reference(ws3, min_col=1, min_row=a_data_start + 1,
+                         max_row=a_data_end)
+        bar.add_data(data_ref, titles_from_data=True)
+        bar.set_categories(cats)
+        bar.shape = 4
+        if bar.series:
+            bar.series[0].graphicalProperties.solidFill = ACCENT
+        bar.dataLabels = DataLabelList()
+        bar.dataLabels.showVal = True
+        ws3.add_chart(bar, f"{COL_2}1")
+
+    # ── Gráfico 3: Bar horaria → C29 (segunda fila de gráficos) ──
+    if por_hora:
+        bar2 = BarChart()
+        bar2.type = "col"
+        bar2.title = "Distribución Horaria"
+        bar2.style = 10
+        bar2.width = CHART_W
+        bar2.height = CHART_H
+        bar2.y_axis.title = "Tickets"
+        bar2.x_axis.title = "Hora"
+        data_ref = Reference(ws3, min_col=2, min_row=h_data_start,
+                             max_row=h_data_end)
+        cats = Reference(ws3, min_col=1, min_row=h_data_start + 1,
+                         max_row=h_data_end)
+        bar2.add_data(data_ref, titles_from_data=True)
+        bar2.set_categories(cats)
+        if bar2.series:
+            bar2.series[0].graphicalProperties.solidFill = PRIMARY
+        bar2.dataLabels = DataLabelList()
+        bar2.dataLabels.showVal = True
+        ws3.add_chart(bar2, f"{COL_1}{1 + CHART_ROW_SPAN}")
+
+    ws3.column_dimensions["A"].width = 20
+    ws3.column_dimensions["B"].width = 12
+
+    # ── Guardar en buffer ──
+    buf = io.BytesIO()
+    wb.save(buf)
+    buf.seek(0)
+
+    fname = os.path.basename(file_path).replace(".log", ".xlsx")
+    return Response(
+        buf.getvalue(),
+        mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": f'attachment; filename="{fname}"'},
+    )
+
+
+@app.route("/api/stream/historico-live")
+def sse_historico_live():
+    """SSE: streaming del log de la sesión activa para el histórico."""
+    def generate():
+        last_size = 0
+        while True:
+            time.sleep(2)
+            with auto_assign_lock:
+                fpath = auto_assign_state.get("session_log_file")
+                enabled = auto_assign_state["enabled"]
+            if not enabled or not fpath:
+                yield f"event: status\ndata: {json.dumps({'active': False})}\n\n"
+                time.sleep(5)
+                continue
+            try:
+                with open(fpath, "r", encoding="utf-8") as f:
+                    content = f.read()
+                if len(content) != last_size:
+                    last_size = len(content)
+                    lines = [l.rstrip() for l in content.splitlines()]
+                    stats = _parse_log_stats(lines)
+                    yield f"event: update\ndata: {json.dumps({'active': True, 'lines': lines, 'stats': stats})}\n\n"
+            except Exception:
+                pass
+
+    return Response(generate(), mimetype="text/event-stream",
+                    headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+
+
+@app.route("/api/auto-assign", methods=["POST"])
+def api_auto_assign():
+    """Activar/desactivar auto-asignación."""
+    data = request.get_json(silent=True) or {}
+    enabled = bool(data.get("enabled", False))
+
+    with auto_assign_lock:
+        was_enabled = auto_assign_state["enabled"]
+        auto_assign_state["enabled"] = enabled
+
+    if enabled and not was_enabled:
+        # Inicio de sesión
+        with auto_assign_lock:
+            auto_assign_state["log"] = []
+            auto_assign_state["stopped_msg"] = None
+            _open_session_log()
+            _reset_daily_counters()
+        auto_assign_log("Auto-asignación ACTIVADA")
+    elif not enabled and was_enabled:
+        # Fin de sesión → guardar histórico
+        auto_assign_log("Auto-asignación DESACTIVADA")
+        _close_session_log()
+
+    return jsonify({"enabled": enabled, "stopped_msg": auto_assign_state.get("stopped_msg")})
+
+
+@app.route("/api/health-check")
+def api_health_check():
+    """Comprueba si la API de OTRS está operativa (un solo check rápido)."""
+    import requests as _req
+    try:
+        t0 = time.time()
+        params = {"UserLogin": OTRS_API["user"], "Password": OTRS_API["password"],
+                  "Limit": 1, "States": "new"}
+        r = _req.get(f"{OTRS_API['base_url']}/TicketSearch/_",
+                     params=params, timeout=10, verify=False)
+        ms = int((time.time() - t0) * 1000)
+        if r.status_code == 200:
+            return jsonify({"ok": True, "ms": ms})
+        return jsonify({"ok": False, "error": f"HTTP {r.status_code}", "ms": ms})
+    except Exception as e:
+        return jsonify({"ok": False, "error": str(e)[:150]})
+
+
+@app.route("/settings")
+def settings_view():
+    """Página de configuración: gestión de analistas y parámetros."""
+    analysts = get_analysts()
+    analysts_n2 = get_analysts_n2()
+    analysts_n3 = get_analysts_n3()
+    analysts_n4 = get_analysts_n4()
+    schedule_cfg = get_schedule_settings()
+    return render_template(
+        "settings.html",
+        analysts=analysts,
+        analysts_n2=analysts_n2,
+        analysts_n3=analysts_n3,
+        analysts_n4=analysts_n4,
+        config=get_config(),
+        holidays=_load_settings().get("holidays", []),
+        vacations=get_vacations(),
+        now_date=datetime.now().strftime("%Y-%m-%d"),
+        schedule_path=schedule_cfg.get("excel_path", ""),
+        schedule_penalty=get_config().get("schedule_busy_penalty", 3),
+    )
+
+
+TIER_KEYS = {"n1": "analysts", "n2": "analysts_n2", "n3": "analysts_n3", "n4": "analysts_n4"}
+
+
+@app.route("/api/settings/analysts", methods=["POST"])
+def api_add_analyst():
+    """Añadir un analista a un nivel (n1/n2/n3)."""
+    data = request.get_json(silent=True) or {}
+    email = data.get("email", "").strip().lower()
+    tier = data.get("tier", "n1").lower()
+    if not email or "@" not in email:
+        return jsonify({"error": "Email no válido"}), 400
+    key = TIER_KEYS.get(tier)
+    if not key:
+        return jsonify({"error": "Nivel no válido (n1/n2/n3)"}), 400
+
+    settings = _load_settings()
+    # Comprobar que no existe en NINGÚN nivel
+    tier_labels = {"analysts": "N1", "analysts_n2": "N2", "analysts_n3": "N3", "analysts_n4": "N4"}
+    for k in TIER_KEYS.values():
+        if email in settings.get(k, []):
+            return jsonify({"error": f"El analista ya existe en {tier_labels.get(k, k)}"}), 409
+
+    analysts = settings.get(key, [])
+    analysts.append(email)
+    settings[key] = analysts
+    _save_settings(settings)
+    return jsonify({"analysts": analysts})
+
+
+@app.route("/api/settings/analysts", methods=["DELETE"])
+def api_remove_analyst():
+    """Eliminar un analista de cualquier nivel."""
+    data = request.get_json(silent=True) or {}
+    email = data.get("email", "").strip().lower()
+    tier = data.get("tier", "n1").lower()
+    if not email:
+        return jsonify({"error": "Email requerido"}), 400
+    key = TIER_KEYS.get(tier)
+    if not key:
+        return jsonify({"error": "Nivel no válido (n1/n2/n3)"}), 400
+
+    settings = _load_settings()
+    analysts = settings.get(key, [])
+    if email not in analysts:
+        return jsonify({"error": "Analista no encontrado en ese nivel"}), 404
+
+    analysts.remove(email)
+    settings[key] = analysts
+    _save_settings(settings)
+    return jsonify({"analysts": analysts})
+
+
+@app.route("/api/settings/vacations", methods=["POST"])
+def api_add_vacation():
+    """Añadir un periodo de vacaciones para un analista."""
+    data = request.get_json(silent=True) or {}
+    email = data.get("email", "").strip().lower()
+    start = data.get("start", "").strip()
+    end = data.get("end", "").strip()
+    label = data.get("label", "").strip()
+
+    if not email or "@" not in email:
+        return jsonify({"error": "Email no válido"}), 400
+    if email not in get_all_analysts():
+        return jsonify({"error": "Analista no encontrado"}), 404
+    try:
+        d_start = datetime.strptime(start, "%Y-%m-%d")
+        d_end = datetime.strptime(end, "%Y-%m-%d")
+    except (ValueError, TypeError):
+        return jsonify({"error": "Formato de fecha no válido (YYYY-MM-DD)"}), 400
+    if d_end < d_start:
+        return jsonify({"error": "La fecha fin no puede ser anterior a la de inicio"}), 400
+
+    settings = _load_settings()
+    vacations = settings.get("vacations", {})
+    analyst_vacs = vacations.get(email, [])
+    # Comprobar solapamiento
+    for v in analyst_vacs:
+        if not (end < v["start"] or start > v["end"]):
+            return jsonify({"error": f"Se solapa con vacaciones existentes ({v['start']} → {v['end']})"}), 409
+    analyst_vacs.append({"start": start, "end": end, "label": label})
+    analyst_vacs.sort(key=lambda v: v["start"])
+    vacations[email] = analyst_vacs
+    settings["vacations"] = vacations
+    _save_settings(settings)
+    return jsonify({"vacations": vacations})
+
+
+@app.route("/api/settings/vacations", methods=["DELETE"])
+def api_remove_vacation():
+    """Eliminar un periodo de vacaciones."""
+    data = request.get_json(silent=True) or {}
+    email = data.get("email", "").strip().lower()
+    start = data.get("start", "").strip()
+    if not email or not start:
+        return jsonify({"error": "Email y fecha inicio requeridos"}), 400
+
+    settings = _load_settings()
+    vacations = settings.get("vacations", {})
+    analyst_vacs = vacations.get(email, [])
+    before = len(analyst_vacs)
+    analyst_vacs = [v for v in analyst_vacs if v["start"] != start]
+    if len(analyst_vacs) == before:
+        return jsonify({"error": "Vacaciones no encontradas"}), 404
+    if analyst_vacs:
+        vacations[email] = analyst_vacs
+    else:
+        vacations.pop(email, None)
+    settings["vacations"] = vacations
+    _save_settings(settings)
+    return jsonify({"vacations": vacations})
+
+
+@app.route("/api/settings/holidays", methods=["POST"])
+def api_add_holiday():
+    """Añadir un día festivo."""
+    data = request.get_json(silent=True) or {}
+    date_str = data.get("date", "").strip()
+    label = data.get("label", "").strip()
+    # Validar formato YYYY-MM-DD
+    try:
+        datetime.strptime(date_str, "%Y-%m-%d")
+    except (ValueError, TypeError):
+        return jsonify({"error": "Formato de fecha no válido (YYYY-MM-DD)"}), 400
+
+    settings = _load_settings()
+    holidays = settings.get("holidays", [])
+    # holidays puede ser lista de strings o lista de dicts
+    # Migramos a lista de dicts {date, label}
+    normalized = []
+    for h in holidays:
+        if isinstance(h, str):
+            normalized.append({"date": h, "label": ""})
+        else:
+            normalized.append(h)
+    # Comprobar duplicado
+    if any(h["date"] == date_str for h in normalized):
+        return jsonify({"error": "Ese día festivo ya existe"}), 409
+    normalized.append({"date": date_str, "label": label})
+    normalized.sort(key=lambda h: h["date"])
+    settings["holidays"] = normalized
+    _save_settings(settings)
+    return jsonify({"holidays": normalized})
+
+
+@app.route("/api/settings/holidays", methods=["DELETE"])
+def api_remove_holiday():
+    """Eliminar un día festivo."""
+    data = request.get_json(silent=True) or {}
+    date_str = data.get("date", "").strip()
+    if not date_str:
+        return jsonify({"error": "Fecha requerida"}), 400
+
+    settings = _load_settings()
+    holidays = settings.get("holidays", [])
+    normalized = []
+    for h in holidays:
+        if isinstance(h, str):
+            normalized.append({"date": h, "label": ""})
+        else:
+            normalized.append(h)
+    before = len(normalized)
+    normalized = [h for h in normalized if h["date"] != date_str]
+    if len(normalized) == before:
+        return jsonify({"error": "Festivo no encontrado"}), 404
+    settings["holidays"] = normalized
+    _save_settings(settings)
+    return jsonify({"holidays": normalized})
+
+
+@app.route("/api/settings/config", methods=["POST"])
+def api_update_config():
+    """Actualizar parámetros de configuración."""
+    data = request.get_json(silent=True) or {}
+    settings = _load_settings()
+    saved = settings.get("config", {})
+
+    # Validar y aplicar cada campo
+    validators = {
+        "per_page": lambda v: isinstance(v, int) and 10 <= v <= 500,
+        "work_start": lambda v: isinstance(v, str) and len(v.split(":")) == 2,
+        "work_end": lambda v: isinstance(v, str) and len(v.split(":")) == 2,
+        "work_end_fri": lambda v: isinstance(v, str) and len(v.split(":")) == 2,
+        "auto_check_interval": lambda v: isinstance(v, int) and 10 <= v <= 300,
+        "max_load_cap": lambda v: isinstance(v, int) and 1 <= v <= 100,
+        "max_daily_cap": lambda v: isinstance(v, int) and 5 <= v <= 200,
+        "stale_hours": lambda v: isinstance(v, (int, float)) and 0.5 <= v <= 48,
+        "schedule_busy_penalty": lambda v: isinstance(v, int) and 0 <= v <= 20,
+    }
+    errors = []
+    for key, validate in validators.items():
+        if key in data:
+            val = data[key]
+            if validate(val):
+                saved[key] = val
+            else:
+                errors.append(f"{key}: valor no válido")
+
+    if errors:
+        return jsonify({"error": "; ".join(errors)}), 400
+
+    settings["config"] = saved
+    _save_settings(settings)
+    return jsonify({"config": {**CONFIG_DEFAULTS, **saved}})
+
+
+# ── Schedule API ─────────────────────────────────────────────────────────
+
+@app.route("/api/schedule")
+def api_schedule():
+    """Devuelve la planificación actual + estado."""
+    cfg = get_schedule_settings()
+    schedule = get_current_schedule()
+    today_roles = get_today_schedule()
+    busy = get_busy_analysts(get_analysts()) if today_roles else {}
+    return jsonify({
+        "excel_path": cfg.get("excel_path", ""),
+        "resolved_path": _schedule_cache.get("resolved_path", ""),
+        "name_map": cfg.get("name_map", {}),
+        "schedule": schedule,
+        "today": today_roles,
+        "busy_now": busy,
+        "has_openpyxl": HAS_OPENPYXL,
+    })
+
+
+@app.route("/api/settings/schedule", methods=["POST"])
+def api_save_schedule():
+    """Guardar ruta del Excel y mapeo de nombres."""
+    data = request.get_json(silent=True) or {}
+    settings = _load_settings()
+    schedule_cfg = settings.get("schedule", {})
+
+    if "excel_path" in data:
+        path = data["excel_path"].strip()
+        schedule_cfg["excel_path"] = path
+
+    if "name_map" in data and isinstance(data["name_map"], dict):
+        schedule_cfg["name_map"] = data["name_map"]
+
+    settings["schedule"] = schedule_cfg
+    _save_settings(settings)
+
+    # Forzar recarga del cache
+    _schedule_cache["mtime"] = 0
+    _schedule_cache["data"] = None
+
+    schedule = get_current_schedule()
+    return jsonify({"ok": True, "schedule": schedule})
+
+
+@app.route("/api/schedule/detect-names", methods=["POST"])
+def api_detect_names():
+    """Auto-detectar mapeo nombre→email desde el Excel."""
+    cfg = get_schedule_settings()
+    excel_path = cfg.get("excel_path", "")
+    if not excel_path:
+        return jsonify({"error": "No hay ruta de Excel configurada"}), 400
+
+    known_emails = get_all_analysts()
+    resolved = _resolve_schedule_path(excel_path)
+    mapping = auto_detect_names(resolved, known_emails)
+    return jsonify({"mapping": mapping})
+
+
+@app.route("/api/states")
+def api_states():
+    """Endpoint auxiliar: ver todos los estados disponibles."""
+    try:
+        states = get_all_states()
+        return jsonify(states)
+    except Exception as e:
+        return jsonify({"error": str(e)}), 500
+
+
+# ── SSE: Server-Sent Events para actualizaciones en tiempo real ──────────
+
+def _sse_auto_log_stream():
+    """Genera eventos SSE con el log de auto-asignación y estado."""
+    last_log_len = 0
+    last_enabled = None
+    last_stopped = None
+    while True:
+        time.sleep(2)
+        with auto_assign_lock:
+            log = list(auto_assign_state["log"])
+            enabled = auto_assign_state["enabled"]
+            stopped = auto_assign_state.get("stopped_msg")
+        # Enviar estado si cambió
+        if enabled != last_enabled or stopped != last_stopped:
+            last_enabled = enabled
+            last_stopped = stopped
+            yield f"event: status\ndata: {json.dumps({'enabled': enabled, 'stopped_msg': stopped})}\n\n"
+        # Enviar nuevas líneas de log
+        cur_len = len(log)
+        if cur_len != last_log_len:
+            last_log_len = cur_len
+            yield f"event: log\ndata: {json.dumps({'lines': log})}\n\n"
+
+
+@app.route("/api/stream/auto-log")
+def sse_auto_log():
+    """SSE endpoint para el log de auto-asignación en tiempo real."""
+    return Response(
+        _sse_auto_log_stream(),
+        mimetype="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
+
+
+@app.route("/api/resolution-metrics")
+def api_resolution_metrics():
+    """Métricas de resolución de tickets cerrados/descartados hoy + estado de respuestas."""
+    analysts = get_analysts()
+
+    # 1. Métricas de resolución (cerrados + descartados)
+    try:
+        resolved_data = get_analyst_resolved_today(analysts)
+    except Exception as e:
+        return jsonify({"error": str(e)}), 500
+
+    # 2. Detección de respuestas en tickets pendientes
+    try:
+        pending_data = get_analyst_pending_tickets(analysts)
+        reply_data = {}
+        for a, info in pending_data.items():
+            replied = sum(1 for t in info.get("tickets", []) if t.get("replied"))
+            reply_data[a] = {
+                "total_pending": info["count"],
+                "replied": replied,
+                "unreplied": info["count"] - replied,
+            }
+    except Exception:
+        reply_data = {}
+
+    def _fmt_minutes(mins):
+        if mins is None:
+            return None
+        if mins >= 60:
+            h = int(mins // 60)
+            m = int(mins % 60)
+            return f"{h}h {m:02d}m"
+        return f"{int(mins)}m"
+
+    metrics = {}
+    total_closed = 0
+    total_discarded = 0
+    total_res_minutes = []
+    for a in analysts:
+        info = resolved_data.get(a, {"closed": 0, "discarded": 0, "tickets": []})
+        res_times = [t["resolution_minutes"] for t in info["tickets"] if t.get("resolution_minutes") is not None]
+        avg_min = sum(res_times) / len(res_times) if res_times else None
+        if res_times:
+            total_res_minutes.extend(res_times)
+        closed = info["closed"]
+        discarded = info["discarded"]
+        total_closed += closed
+        total_discarded += discarded
+
+        replies = reply_data.get(a, {"total_pending": 0, "replied": 0, "unreplied": 0})
+        metrics[a] = {
+            "closed": closed,
+            "discarded": discarded,
+            "total_treated": closed + discarded,
+            "avg_resolution": _fmt_minutes(avg_min),
+            "avg_minutes": round(avg_min, 1) if avg_min else None,
+            "pending_total": replies["total_pending"],
+            "pending_replied": replies["replied"],
+            "pending_unreplied": replies["unreplied"],
+        }
+
+    # Media global
+    global_avg = sum(total_res_minutes) / len(total_res_minutes) if total_res_minutes else None
+
+    return jsonify({
+        "analysts": metrics,
+        "total_closed": total_closed,
+        "total_discarded": total_discarded,
+        "total_treated": total_closed + total_discarded,
+        "global_avg_resolution": _fmt_minutes(global_avg),
+    })
+
+
+if __name__ == "__main__":
+    print(f"=== OTRS BOT - Asignador de Tickets ===")
+    print(f"Abre http://localhost:{WEB_PORT} en tu navegador")
+    app.run(host="0.0.0.0", port=WEB_PORT, debug=FLASK_DEBUG, use_reloader=False)

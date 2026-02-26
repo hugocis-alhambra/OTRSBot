@@ -1,0 +1,105 @@
+Sesión auto-asignación
+Inicio: 24/02/2026 08:54:42
+Fin:    24/02/2026 17:30:19
+============================================================
+
+[13:53:10] Ciclo: 1 tickets → 1 grupo(s) | Carga: luis.albarran=25, luis.ramos=17, juanramon.gonzalez=49, hugo.cisneros=1
+[13:53:10] ⚠ luis.albarran tiene 1 ticket(s) estancado(s) (>4h sin resolver)
+[13:53:10] ⚠ luis.ramos tiene 13 ticket(s) estancado(s) (>4h sin resolver)
+[13:53:10] ⚠ juanramon.gonzalez tiene 43 ticket(s) estancado(s) (>4h sin resolver)
+[13:53:10] [MEDIUM] 1 ticket(s) (8516) → hugo.cisneros (carga: 2) | Nº: 2026022499001422
+[13:53:10] Ciclo completado: 1 ticket(s) asignados
+[13:55:11] Ciclo: 1 tickets → 1 grupo(s) | Carga: luis.albarran=25, luis.ramos=17, juanramon.gonzalez=49, hugo.cisneros=2
+[13:55:11] ⚠ luis.albarran tiene 1 ticket(s) estancado(s) (>4h sin resolver)
+[13:55:11] ⚠ luis.ramos tiene 13 ticket(s) estancado(s) (>4h sin resolver)
+[13:55:11] ⚠ juanramon.gonzalez tiene 43 ticket(s) estancado(s) (>4h sin resolver)
+[13:55:12] [MEDIUM] 1 ticket(s) (15394) → hugo.cisneros (carga: 3) | Nº: 2026022499001431
+[13:55:12] Ciclo completado: 1 ticket(s) asignados
+[14:23:25] Ciclo: 1 tickets → 1 grupo(s) | Carga: luis.albarran=25, luis.ramos=15, juanramon.gonzalez=49, hugo.cisneros=3
+[14:23:25] ⚠ luis.albarran tiene 7 ticket(s) estancado(s) (>4h sin resolver)
+[14:23:25] ⚠ luis.ramos tiene 13 ticket(s) estancado(s) (>4h sin resolver)
+[14:23:25] ⚠ juanramon.gonzalez tiene 43 ticket(s) estancado(s) (>4h sin resolver)
+[14:23:25] [MEDIUM] 1 ticket(s) (8516) → hugo.cisneros (carga: 4) | Nº: 2026022499001495
+[14:23:25] Ciclo completado: 1 ticket(s) asignados
+[14:45:07] Ciclo: 2 tickets → 2 grupo(s) | Carga: luis.albarran=25, luis.ramos=13, juanramon.gonzalez=48, hugo.cisneros=4
+[14:45:07] ⚠ luis.albarran tiene 7 ticket(s) estancado(s) (>4h sin resolver)
+[14:45:07] ⚠ luis.ramos tiene 11 ticket(s) estancado(s) (>4h sin resolver)
+[14:45:07] ⚠ juanramon.gonzalez tiene 44 ticket(s) estancado(s) (>4h sin resolver)
+[14:45:07] [HIGH] 1 ticket(s) (15394) → hugo.cisneros (carga: 5) | Nº: 2026022499001511
+[14:45:07] [MEDIUM] 1 ticket(s) (1706) → juanramon.gonzalez (carga: 49) | Nº: 2026022499001502
+[14:45:07] Ciclo completado: 2 ticket(s) asignados
+[14:49:09] Ciclo: 1 tickets → 1 grupo(s) | Carga: luis.albarran=25, luis.ramos=13, juanramon.gonzalez=49, hugo.cisneros=3
+[14:49:09] ⚠ luis.albarran tiene 7 ticket(s) estancado(s) (>4h sin resolver)
+[14:49:09] ⚠ luis.ramos tiene 11 ticket(s) estancado(s) (>4h sin resolver)
+[14:49:09] ⚠ juanramon.gonzalez tiene 44 ticket(s) estancado(s) (>4h sin resolver)
+[14:49:10] [MEDIUM] 1 ticket(s) (15394) → hugo.cisneros (carga: 4) | Nº: 2026022499001521
+[14:49:10] Ciclo completado: 1 ticket(s) asignados
+[15:05:17] Ciclo: 2 tickets → 2 grupo(s) | Carga: luis.albarran=25, luis.ramos=10, juanramon.gonzalez=49, hugo.cisneros=0
+[15:05:17] ⚠ luis.albarran tiene 7 ticket(s) estancado(s) (>4h sin resolver)
+[15:05:17] ⚠ luis.ramos tiene 10 ticket(s) estancado(s) (>4h sin resolver)
+[15:05:17] ⚠ juanramon.gonzalez tiene 45 ticket(s) estancado(s) (>4h sin resolver)
+[15:05:17] [MEDIUM] 1 ticket(s) (9591) → hugo.cisneros (carga: 1) | Nº: 2026022499001539
+[15:05:17] [MEDIUM] 1 ticket(s) (9591) → hugo.cisneros (carga: 2) | Nº: 2026022499001548
+[15:05:17] Ciclo completado: 2 ticket(s) asignados
+[16:11:00] Ciclo: 3 tickets → 3 grupo(s) | Carga: luis.albarran=25, luis.ramos=4, juanramon.gonzalez=49, hugo.cisneros=2
+[16:11:00] ⚠ luis.albarran tiene 25 ticket(s) estancado(s) (>4h sin resolver)
+[16:11:00] ⚠ luis.ramos tiene 4 ticket(s) estancado(s) (>4h sin resolver)
+[16:11:00] ⚠ juanramon.gonzalez tiene 47 ticket(s) estancado(s) (>4h sin resolver)
+[16:11:00] [MEDIUM] 1 ticket(s) (15394) → hugo.cisneros (carga: 3) | Nº: 2026022499001628
+[16:11:01] [MEDIUM] 1 ticket(s) (15394) → hugo.cisneros (carga: 4) | Nº: 2026022499001575
+[16:11:01] [MEDIUM] 1 ticket(s) (8516) → luis.ramos (carga: 5) | Nº: 2026022499001584
+[16:11:01] Ciclo completado: 3 ticket(s) asignados
+[16:11:32] Ciclo: 2 tickets → 1 grupo(s) | Carga: luis.albarran=25, luis.ramos=5, juanramon.gonzalez=49, hugo.cisneros=4
+[16:11:32] ⚠ luis.albarran tiene 25 ticket(s) estancado(s) (>4h sin resolver)
+[16:11:32] ⚠ luis.ramos tiene 4 ticket(s) estancado(s) (>4h sin resolver)
+[16:11:32] ⚠ juanramon.gonzalez tiene 47 ticket(s) estancado(s) (>4h sin resolver)
+[16:11:33] [HIGH] 2 ticket(s) (1706) → hugo.cisneros (carga: 6) | Nº: 2026022499001682, 2026022499001673
+[16:11:33] Ciclo completado: 2 ticket(s) asignados
+[16:13:04] Ciclo: 1 tickets → 1 grupo(s) | Carga: luis.albarran=25, luis.ramos=5, juanramon.gonzalez=49, hugo.cisneros=6
+[16:13:04] ⚠ luis.albarran tiene 25 ticket(s) estancado(s) (>4h sin resolver)
+[16:13:04] ⚠ luis.ramos tiene 4 ticket(s) estancado(s) (>4h sin resolver)
+[16:13:04] ⚠ juanramon.gonzalez tiene 47 ticket(s) estancado(s) (>4h sin resolver)
+[16:13:04] [MEDIUM] 1 ticket(s) (15394) → luis.albarran (carga: 26) | Nº: 2026022499001691
+[16:13:04] Ciclo completado: 1 ticket(s) asignados
+[16:15:06] Ciclo: 1 tickets → 1 grupo(s) | Carga: luis.albarran=26, luis.ramos=5, juanramon.gonzalez=49, hugo.cisneros=6
+[16:15:06] ⚠ luis.albarran tiene 25 ticket(s) estancado(s) (>4h sin resolver)
+[16:15:06] ⚠ luis.ramos tiene 4 ticket(s) estancado(s) (>4h sin resolver)
+[16:15:06] ⚠ juanramon.gonzalez tiene 47 ticket(s) estancado(s) (>4h sin resolver)
+[16:15:07] [CRITICAL] 1 ticket(s) (12285) → hugo.cisneros (carga: 7) | Nº: 2026022499001717
+[16:15:07] Ciclo completado: 1 ticket(s) asignados
+[16:23:11] Ciclo: 1 tickets → 1 grupo(s) | Carga: luis.albarran=22, luis.ramos=5, juanramon.gonzalez=49, hugo.cisneros=6
+[16:23:11] ⚠ luis.albarran tiene 22 ticket(s) estancado(s) (>4h sin resolver)
+[16:23:11] ⚠ luis.ramos tiene 4 ticket(s) estancado(s) (>4h sin resolver)
+[16:23:11] ⚠ juanramon.gonzalez tiene 47 ticket(s) estancado(s) (>4h sin resolver)
+[16:23:12] [HIGH] 1 ticket(s) (15394) → luis.albarran (carga: 23) | Nº: 2026022499001726
+[16:23:12] Ciclo completado: 1 ticket(s) asignados
+[16:29:15] Ciclo: 1 tickets → 1 grupo(s) | Carga: luis.albarran=18, luis.ramos=5, juanramon.gonzalez=49, hugo.cisneros=3
+[16:29:15] ⚠ luis.albarran tiene 17 ticket(s) estancado(s) (>4h sin resolver)
+[16:29:15] ⚠ luis.ramos tiene 4 ticket(s) estancado(s) (>4h sin resolver)
+[16:29:15] ⚠ juanramon.gonzalez tiene 47 ticket(s) estancado(s) (>4h sin resolver)
+[16:29:16] [MEDIUM] 1 ticket(s) (15394) → hugo.cisneros (carga: 4) | Nº: 2026022499001781
+[16:29:16] Ciclo completado: 1 ticket(s) asignados
+[16:33:19] Ciclo: 1 tickets → 1 grupo(s) | Carga: luis.albarran=16, luis.ramos=5, juanramon.gonzalez=49, hugo.cisneros=4
+[16:33:19] ⚠ luis.albarran tiene 15 ticket(s) estancado(s) (>4h sin resolver)
+[16:33:19] ⚠ luis.ramos tiene 4 ticket(s) estancado(s) (>4h sin resolver)
+[16:33:19] ⚠ juanramon.gonzalez tiene 47 ticket(s) estancado(s) (>4h sin resolver)
+[16:33:19] [MEDIUM] 1 ticket(s) (15394) → hugo.cisneros (carga: 5) | Nº: 2026022499001824
+[16:33:19] Ciclo completado: 1 ticket(s) asignados
+[16:39:22] Ciclo: 1 tickets → 1 grupo(s) | Carga: luis.albarran=12, luis.ramos=5, juanramon.gonzalez=49, hugo.cisneros=5
+[16:39:22] ⚠ luis.albarran tiene 11 ticket(s) estancado(s) (>4h sin resolver)
+[16:39:22] ⚠ luis.ramos tiene 4 ticket(s) estancado(s) (>4h sin resolver)
+[16:39:22] ⚠ juanramon.gonzalez tiene 47 ticket(s) estancado(s) (>4h sin resolver)
+[16:39:22] [HIGH] 1 ticket(s) (15394) → hugo.cisneros (carga: 6) | Nº: 2026022499001833
+[16:39:22] Ciclo completado: 1 ticket(s) asignados
+[16:49:30] Ciclo: 1 tickets → 1 grupo(s) | Carga: luis.albarran=1, luis.ramos=5, juanramon.gonzalez=49, hugo.cisneros=5
+[16:49:30] ⚠ luis.albarran tiene 1 ticket(s) estancado(s) (>4h sin resolver)
+[16:49:30] ⚠ luis.ramos tiene 4 ticket(s) estancado(s) (>4h sin resolver)
+[16:49:30] ⚠ juanramon.gonzalez tiene 48 ticket(s) estancado(s) (>4h sin resolver)
+[16:49:30] [HIGH] 1 ticket(s) (8516) → luis.albarran (carga: 2) | Nº: 2026022499001861
+[16:49:30] Ciclo completado: 1 ticket(s) asignados
+[16:53:03] Ciclo: 1 tickets → 1 grupo(s) | Carga: luis.albarran=1, luis.ramos=5, juanramon.gonzalez=49, hugo.cisneros=5
+[16:53:03] ⚠ luis.ramos tiene 4 ticket(s) estancado(s) (>4h sin resolver)
+[16:53:03] ⚠ juanramon.gonzalez tiene 48 ticket(s) estancado(s) (>4h sin resolver)
+[16:53:04] [HIGH] 1 ticket(s) (15394) → luis.albarran (carga: 2) | Nº: 2026022499001879
+[16:53:04] Ciclo completado: 1 ticket(s) asignados
+[17:30:19] Fin de horario laboral — Bloqueado hasta miércoles 25/02 a las 08:00

@@ -1,0 +1,636 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>OTRS BOT - Hist&oacute;rico de Sesiones</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="icon" href="{{ url_for('static', filename='logo.ico') }}" type="image/x-icon">
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+    <style>
+        :root {
+            --primary: #5b6273;
+            --primary-dark: #474d5e;
+            --primary-light: #6e7487;
+            --accent: #bf8d07;
+            --accent-light: #d9a51a;
+            --bg: #f6f7f6;
+            --bg-card: #ffffff;
+            --bg-header: #5b6273;
+            --text: #2d2f36;
+            --text-light: #6b6e7a;
+            --text-muted: #9b9da6;
+            --border: #e2e3e5;
+            --border-light: #eeeff1;
+            --shadow: 0 1px 3px rgba(91,98,115,0.08), 0 4px 12px rgba(91,98,115,0.06);
+            --radius: 10px;
+        }
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        body { font-family: 'Inter','Segoe UI',sans-serif; background: var(--bg); color: var(--text); min-height: 100vh; }
+
+        /* ── Header + Navbar ── */
+        .header { background: var(--bg-header); padding: 0 32px; height: 64px; display: flex; align-items: center; box-shadow: 0 2px 8px rgba(91,98,115,0.15); position: sticky; top: 0; z-index: 100; }
+        .header-left { display: flex; align-items: center; gap: 14px; }
+        .header-logo { height: 36px; border-radius: 6px; background: #fff; padding: 3px; }
+        .header h1 { font-size: 1.15rem; font-weight: 600; color: #fff; }
+        .navbar { background: var(--primary-dark); padding: 0 32px; display: flex; align-items: center; justify-content: space-between; position: sticky; top: 64px; z-index: 99; box-shadow: 0 1px 4px rgba(0,0,0,0.1); }
+        .nav-links { display: flex; align-items: center; gap: 0; }
+        .nav-mascot { height: 32px; margin-left: 12px; filter: drop-shadow(0 1px 2px rgba(0,0,0,0.3)); }
+        .nav-link { display: flex; align-items: center; gap: 6px; padding: 12px 18px; color: rgba(255,255,255,.7); text-decoration: none; font-size: 0.85rem; font-weight: 500; transition: all 0.2s; border-bottom: 2px solid transparent; }
+        .nav-link:hover { color: #fff; background: rgba(255,255,255,.06); }
+        .nav-link.active { color: #fff; border-bottom-color: var(--accent); background: rgba(255,255,255,.06); }
+
+        /* ── Layout ── */
+        .container { max-width: 1200px; margin: 0 auto; padding: 28px 24px; }
+        .two-col { display: grid; grid-template-columns: 300px 1fr; gap: 20px; align-items: start; }
+        @media (max-width: 900px) { .two-col { grid-template-columns: 1fr; } }
+
+        /* ── Cards ── */
+        .section-card { background: var(--bg-card); border-radius: var(--radius); box-shadow: var(--shadow); border: 1px solid var(--border); margin-bottom: 16px; overflow: hidden; }
+        .section-header { display: flex; align-items: center; gap: 10px; padding: 14px 20px; border-bottom: 1px solid var(--border-light); font-weight: 600; color: var(--primary-dark); }
+        .section-header h2 { font-size: 0.95rem; }
+
+        /* ── Tree (sidebar) ── */
+        .year-header { display: flex; align-items: center; gap: 8px; padding: 10px 20px; cursor: pointer; font-weight: 600; font-size: 0.92rem; color: var(--primary-dark); transition: background 0.15s; }
+        .year-header:hover { background: var(--bg); }
+        .year-header .chevron { transition: transform 0.2s; opacity: 0.5; }
+        .year-header.open .chevron { transform: rotate(90deg); }
+        .month-list { display: none; }
+        .year-header.open + .month-list { display: block; }
+        .month-group { border-top: 1px solid var(--border-light); }
+        .month-header { display: flex; align-items: center; gap: 8px; padding: 8px 20px 8px 32px; cursor: pointer; font-weight: 500; font-size: 0.84rem; color: var(--text); transition: background 0.15s; }
+        .month-header:hover { background: var(--bg); }
+        .month-header .chevron { transition: transform 0.2s; opacity: 0.4; }
+        .month-header.open .chevron { transform: rotate(90deg); }
+        .month-header .badge { background: var(--border); color: var(--text-light); font-size: 0.7rem; font-weight: 600; padding: 2px 7px; border-radius: 10px; margin-left: auto; }
+        .log-list { display: none; }
+        .month-header.open + .log-list { display: block; }
+        .log-item { display: flex; align-items: center; gap: 8px; padding: 7px 20px 7px 48px; font-size: 0.8rem; color: var(--text-light); cursor: pointer; transition: background 0.15s; border-top: 1px solid var(--border-light); user-select: none; }
+        .log-item:hover { background: #f0f4ff; color: var(--primary-dark); }
+        .log-item.active { background: #edf0ff; color: var(--primary-dark); font-weight: 600; }
+        .log-item svg { opacity: 0.4; flex-shrink: 0; }
+        .log-date { font-weight: 500; min-width: 36px; }
+        .log-hours { color: var(--text-muted); }
+        .log-item .cmp-check { width: 16px; height: 16px; accent-color: var(--accent); cursor: pointer; }
+
+        /* ── Dashboard ── */
+        .dash-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 10px; padding: 14px 20px; }
+        .dash-stat { background: var(--bg); border-radius: 8px; padding: 12px 14px; text-align: center; }
+        .dash-val { font-size: 1.3rem; font-weight: 700; color: var(--primary-dark); line-height: 1.2; }
+        .dash-lbl { font-size: 0.7rem; color: var(--text-muted); margin-top: 3px; text-transform: uppercase; font-weight: 600; letter-spacing: 0.3px; }
+        .chart-row { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; padding: 0 20px 20px; }
+        .chart-wrap { position: relative; height: 300px; }
+        .chart-wrap.tall { height: 360px; }
+        @media (max-width: 700px) { .chart-row { grid-template-columns: 1fr; } }
+
+        /* ── Compare panel ── */
+        .compare-bar { display: flex; align-items: center; gap: 10px; padding: 10px 20px; background: var(--bg); border-bottom: 1px solid var(--border-light); font-size: 0.82rem; }
+        .btn-compare { padding: 5px 14px; border: none; border-radius: 6px; font-size: 0.78rem; font-weight: 600; cursor: pointer; background: var(--accent); color: #fff; }
+        .btn-compare:hover { background: var(--accent-light); }
+
+        /* ── Log viewer ── */
+        .log-viewer { background: var(--bg-card); border-radius: var(--radius); box-shadow: var(--shadow); border: 1px solid var(--border); overflow: hidden; }
+        .log-viewer-header { display: flex; align-items: center; justify-content: space-between; padding: 12px 20px; border-bottom: 1px solid var(--border-light); font-size: 0.85rem; font-weight: 600; color: var(--primary-dark); gap: 10px; flex-wrap: wrap; }
+        .log-viewer-meta { font-size: 0.76rem; color: var(--text-muted); font-weight: 400; }
+        .log-toolbar { display: flex; align-items: center; gap: 8px; padding: 8px 20px; border-bottom: 1px solid var(--border-light); flex-wrap: wrap; }
+        .log-toolbar input[type="text"] { flex: 1; min-width: 150px; padding: 6px 10px; border: 1px solid var(--border); border-radius: 6px; font-size: 0.8rem; font-family: inherit; background: var(--bg); color: var(--text); }
+        .btn-sev { padding: 3px 9px; border: 1px solid var(--border); border-radius: 5px; font-size: 0.72rem; cursor: pointer; background: var(--bg); color: var(--text); font-weight: 500; }
+        .btn-sev.active { background: var(--primary); color: #fff; border-color: var(--primary); }
+        .log-filter-count { font-size: 0.76rem; color: var(--text-muted); }
+        .log-viewer-body { padding: 0; max-height: 65vh; overflow-y: auto; }
+        .log-line { padding: 3px 20px; font-family: 'Consolas','Monaco','Courier New',monospace; font-size: 0.76rem; line-height: 1.55; color: var(--text); border-bottom: 1px solid var(--border-light); white-space: pre-wrap; word-break: break-all; }
+        .log-line:last-child { border-bottom: none; }
+        .log-line:hover { background: #f8f9fb; }
+        .log-line.sev-critical { border-left: 3px solid #dc3545; }
+        .log-line.sev-high { border-left: 3px solid #fd7e14; }
+        .log-line.sev-warn { border-left: 3px solid #ffc107; }
+        .log-line.sev-info { border-left: 3px solid #6c9bd1; }
+        .log-line.sev-success { border-left: 3px solid #28a745; }
+        .log-line.header-line { background: var(--bg); color: var(--text-muted); font-weight: 500; }
+        .log-line mark { background: #fff3a8; border-radius: 2px; padding: 0 1px; }
+        .log-empty { padding: 60px 20px; text-align: center; color: var(--text-muted); font-size: 0.88rem; }
+
+        /* ── Stats panel ── */
+        .stats-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 10px; padding: 14px 20px; }
+        .stat-card { background: var(--bg); border-radius: 8px; padding: 12px 14px; text-align: center; }
+        .stat-value { font-size: 1.25rem; font-weight: 700; color: var(--primary-dark); line-height: 1.2; }
+        .stat-label { font-size: 0.7rem; color: var(--text-muted); margin-top: 3px; text-transform: uppercase; font-weight: 600; letter-spacing: 0.3px; }
+        .sev-badges { display: flex; gap: 6px; flex-wrap: wrap; padding: 0 20px 14px; }
+        .sev-badge { display: flex; align-items: center; gap: 4px; padding: 3px 9px; border-radius: 5px; font-size: 0.73rem; font-weight: 600; }
+        .sev-badge.critical { background: #fdecea; color: #dc3545; }
+        .sev-badge.high { background: #fff3e0; color: #e65100; }
+        .sev-badge.medium { background: #fff8e1; color: #f57f17; }
+        .sev-badge.low { background: #e8f5e9; color: #2e7d32; }
+        .sev-dot { width: 7px; height: 7px; border-radius: 50%; }
+        .sev-badge.critical .sev-dot { background: #dc3545; }
+        .sev-badge.high .sev-dot { background: #fd7e14; }
+        .sev-badge.medium .sev-dot { background: #ffc107; }
+        .sev-badge.low .sev-dot { background: #28a745; }
+        .analyst-bars { padding: 10px 20px 14px; }
+        .analyst-row { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; font-size: 0.78rem; }
+        .analyst-name { min-width: 120px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .analyst-bar-track { flex: 1; height: 18px; background: var(--border-light); border-radius: 4px; overflow: hidden; }
+        .analyst-bar-fill { height: 100%; background: linear-gradient(90deg, var(--primary) 0%, var(--primary-light) 100%); border-radius: 4px; min-width: 2px; transition: width 0.3s; }
+        .analyst-bar-count { min-width: 28px; text-align: right; font-weight: 700; color: var(--primary-dark); font-size: 0.8rem; }
+
+        /* ── Buttons ── */
+        .btn-export { display: inline-flex; align-items: center; gap: 5px; padding: 5px 12px; border: 1px solid var(--border); border-radius: 6px; font-size: 0.76rem; font-weight: 600; cursor: pointer; background: var(--bg); color: var(--text); transition: all 0.15s; }
+        .btn-export:hover { background: var(--accent); color: #fff; border-color: var(--accent); }
+
+        /* ── Live badge ── */
+        .live-badge { display: inline-flex; align-items: center; gap: 5px; padding: 3px 10px; border-radius: 12px; font-size: 0.72rem; font-weight: 600; background: #e8f5e9; color: #2e7d32; }
+        .live-dot { width: 8px; height: 8px; border-radius: 50%; background: #2e7d32; animation: pulse 1.5s infinite; }
+        @keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: 0.3; } }
+    </style>
+</head>
+<body>
+    <!-- Header -->
+    <div class="header">
+        <div class="header-left">
+            <img src="{{ url_for('static', filename='logo.png') }}" alt="Logo" class="header-logo">
+            <h1>OTRS BOT &mdash; Asignador de Tickets</h1>
+        </div>
+    </div>
+    <!-- Navbar -->
+    <nav class="navbar">
+        <div class="nav-links">
+            <a href="/" class="nav-link">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/></svg>
+                Asignar Tickets
+            </a>
+            <a href="/analysts" class="nav-link">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+                Panel Analistas
+            </a>
+            <a href="/historico" class="nav-link active">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+                Hist&oacute;rico
+            </a>
+            <a href="/settings" class="nav-link">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+                Configuraci&oacute;n
+            </a>
+        </div>
+        <img src="{{ url_for('static', filename='logo.ico') }}" alt="" class="nav-mascot">
+    </nav>
+
+    <div class="container">
+        <!-- ══ Dashboard global ══ -->
+        <div class="section-card" id="dashboardPanel" style="margin-bottom:20px;">
+            <div class="section-header">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 20V10"/><path d="M12 20V4"/><path d="M6 20v-6"/></svg>
+                <h2>Dashboard &mdash; <span id="dashPeriod">Cargando...</span></h2>
+            </div>
+            <div class="dash-grid" id="dashStats">
+                <div class="dash-stat"><div class="dash-val">&mdash;</div><div class="dash-lbl">Cargando...</div></div>
+            </div>
+            <div class="chart-row">
+                <div class="chart-wrap"><canvas id="chartHourly"></canvas></div>
+                <div class="chart-wrap"><canvas id="chartAnalyst"></canvas></div>
+            </div>
+        </div>
+
+        <!-- ══ Compare panel (hidden until 2+ selected) ══ -->
+        <div class="section-card" id="comparePanel" style="display:none;margin-bottom:20px;">
+            <div class="section-header">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+                <h2>Comparativa de sesiones</h2>
+            </div>
+            <div style="padding:12px 20px;"><div class="chart-wrap" style="height:360px;"><canvas id="chartCompare"></canvas></div></div>
+        </div>
+
+        <div class="two-col">
+            <!-- ── Left: tree of sessions ── -->
+            <div>
+                <!-- Compare toolbar -->
+                <div class="compare-bar">
+                    <input type="checkbox" id="compareMode" onchange="toggleCompareMode()" style="accent-color:var(--accent)">
+                    <label for="compareMode" style="font-weight:600;cursor:pointer;">Comparar</label>
+                    <span id="compareCount" style="color:var(--text-muted);"></span>
+                    <button class="btn-compare" id="compareBtn" onclick="doCompare()" style="display:none;margin-left:auto;">Comparar</button>
+                </div>
+
+                <div class="section-card" style="border-top-left-radius:0;border-top-right-radius:0;margin-top:-1px;">
+                    <div class="section-header">
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+                        <h2>Sesiones</h2>
+                    </div>
+                    {% if not tree %}
+                    <div class="log-empty">No hay sesiones guardadas</div>
+                    {% endif %}
+                    {% for year, months in tree %}
+                    <div class="year-group">
+                        <div class="year-header{% if loop.first %} open{% endif %}" onclick="this.classList.toggle('open')">
+                            <svg class="chevron" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="9 18 15 12 9 6"/></svg>
+                            {{ year }}
+                        </div>
+                        {% set year_first = loop.first %}
+                        <div class="month-list"{% if year_first %} style="display:block"{% endif %}>
+                            {% for month_name, logs in months %}
+                            <div class="month-group">
+                                <div class="month-header{% if loop.first and year_first %} open{% endif %}" onclick="this.classList.toggle('open')">
+                                    <svg class="chevron" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="9 18 15 12 9 6"/></svg>
+                                    {{ month_name }}
+                                    <span class="badge">{{ logs|length }}</span>
+                                </div>
+                                <div class="log-list"{% if loop.first and year_first %} style="display:block"{% endif %}>
+                                    {% for log in logs %}
+                                    <div class="log-item{% if log.path == selected %} active{% endif %}"
+                                         data-path="{{ log.path }}"
+                                         onclick="selectLog(this, '{{ log.path }}')">
+                                        <input type="checkbox" class="cmp-check" data-path="{{ log.path }}"
+                                               onclick="event.stopPropagation();updateCompareSelection()"
+                                               style="display:none">
+                                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+                                        <span class="log-date">{{ log.day }}</span>
+                                        <span class="log-hours">{{ log.hours }}</span>
+                                    </div>
+                                    {% endfor %}
+                                </div>
+                            </div>
+                            {% endfor %}
+                        </div>
+                    </div>
+                    {% endfor %}
+                </div>
+            </div>
+
+            <!-- ── Right: log content (AJAX loaded) ── -->
+            <div id="rightPanel">
+                <div class="log-viewer" id="logViewer">
+                    <div class="log-empty" id="logPlaceholder">
+                        <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" style="opacity:0.3;margin-bottom:12px"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+                        <br>Selecciona una sesi&oacute;n para ver su log
+                        <br><span style="font-size:0.78rem;color:var(--text-muted);margin-top:8px;display:block;">Usa &#8593; &#8595; para navegar entre sesiones</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+    /* ═══════════════ State ═══════════════ */
+    var currentFile = '{{ selected | default("") }}';
+    var isCompareMode = false;
+    var compareSelected = [];
+    var hourlyChart = null, analystChart = null, compareChart = null, sessionChart = null;
+    var logFilterSev = 'all';
+    var liveSSE = null;
+    var allLogItems = Array.from(document.querySelectorAll('.log-item'));
+
+    /* ═══════════════ Dashboard ═══════════════ */
+    function loadDashboard() {
+        var firstYear = document.querySelector('.year-header');
+        var year = firstYear ? firstYear.textContent.trim() : '';
+        document.getElementById('dashPeriod').textContent = year || 'Global';
+
+        fetch('/api/historico/summary' + (year ? '?year=' + year : ''))
+        .then(function(r) { return r.json(); })
+        .then(function(d) {
+            document.getElementById('dashPeriod').textContent =
+                (year || 'Global') + ' \u2014 ' + d.sessions + ' sesiones';
+            var avg = d.sessions > 0 ? Math.round(d.total_asignados / d.sessions) : 0;
+            document.getElementById('dashStats').innerHTML =
+                statBox(d.total_asignados, 'Asignados') +
+                statBox(d.total_detectados, 'Detectados') +
+                statBox(d.total_ciclos, 'Ciclos') +
+                statBox(d.sessions, 'Sesiones') +
+                statBox(avg, 'Media/sesi\u00f3n');
+
+            /* Hourly line chart */
+            var hours = [], hourVals = [];
+            for (var h = 7; h <= 19; h++) {
+                var k = (h < 10 ? '0' : '') + h;
+                hours.push(k + ':00');
+                hourVals.push(d.por_hora[k] || 0);
+            }
+            if (hourlyChart) hourlyChart.destroy();
+            hourlyChart = new Chart(document.getElementById('chartHourly'), {
+                type: 'line',
+                data: { labels: hours, datasets: [{ label: 'Tickets asignados', data: hourVals,
+                    borderColor: '#5b6273', backgroundColor: 'rgba(91,98,115,0.15)',
+                    fill: true, tension: 0.35, pointRadius: 4, pointBackgroundColor: '#5b6273' }] },
+                options: chartOpts('Actividad por hora')
+            });
+
+            /* Analyst horizontal bar chart */
+            var aKeys = Object.keys(d.por_analista);
+            var aVals = aKeys.map(function(a) { return d.por_analista[a]; });
+            var aLabels = aKeys.map(function(a) { return a.split('@')[0]; });
+            if (analystChart) analystChart.destroy();
+            analystChart = new Chart(document.getElementById('chartAnalyst'), {
+                type: 'bar',
+                data: { labels: aLabels, datasets: [{ label: 'Tickets', data: aVals,
+                    backgroundColor: chartColors.slice(0, aKeys.length), borderRadius: 4 }] },
+                options: { indexAxis: 'y', responsive: true, maintainAspectRatio: false,
+                    plugins: { legend: { display: false },
+                               title: { display: true, text: 'Reparto por analista', font: { size: 12 } } },
+                    scales: { x: { beginAtZero: true, ticks: { stepSize: 1 } } } }
+            });
+        }).catch(function() {
+            document.getElementById('dashStats').innerHTML =
+                '<div style="padding:20px;color:var(--text-muted)">Sin datos disponibles</div>';
+        });
+    }
+
+    /* ═══════════════ Select log (AJAX) ═══════════════ */
+    function selectLog(el, path) {
+        if (isCompareMode) return;
+        allLogItems.forEach(function(it) { it.classList.remove('active'); });
+        el.classList.add('active');
+        currentFile = path;
+        history.replaceState(null, '', '/historico?file=' + encodeURIComponent(path));
+        loadLog(path);
+    }
+
+    function loadLog(path) {
+        var panel = document.getElementById('rightPanel');
+        panel.innerHTML = '<div class="log-viewer"><div class="log-empty">Cargando...</div></div>';
+        stopLive();
+
+        fetch('/api/historico/log?file=' + encodeURIComponent(path))
+        .then(function(r) { return r.json(); })
+        .then(function(d) {
+            if (d.error) {
+                panel.innerHTML = '<div class="log-viewer"><div class="log-empty">Error: ' + escHtml(d.error) + '</div></div>';
+                return;
+            }
+            renderLogPanel(d, path);
+            if (d.is_active) startLiveStream(path);
+        }).catch(function() {
+            panel.innerHTML = '<div class="log-viewer"><div class="log-empty">Error de conexi\u00f3n</div></div>';
+        });
+    }
+
+    function renderLogPanel(d, path) {
+        var panel = document.getElementById('rightPanel');
+        var s = d.stats || {};
+        var html = '';
+
+        /* ── Stats card ── */
+        if (s.total_asignados !== undefined) {
+            html += '<div class="section-card" style="margin-bottom:12px;">' +
+                '<div class="section-header">' +
+                '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 20V10"/><path d="M12 20V4"/><path d="M6 20v-6"/></svg>' +
+                '<h2>Resumen</h2>' +
+                (d.is_active ? '<span class="live-badge" style="margin-left:auto"><span class="live-dot"></span> EN DIRECTO</span>' : '') +
+                '<button class="btn-export" onclick="exportExcel(\'' + encodeURIComponent(path) + '\')" style="margin-left:' + (d.is_active ? '8px' : 'auto') + '">' +
+                '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg> Excel</button>' +
+                '</div>' +
+                '<div class="stats-grid">' +
+                statBox(s.total_asignados, 'Asignados', true) +
+                statBox(s.total_ciclos, 'Ciclos', true) +
+                statBox(s.tickets_detectados, 'Detectados', true) +
+                statBox(s.duracion || '\u2014', 'Duraci\u00f3n', true) +
+                '</div>';
+
+            /* Severity badges */
+            var sevs = s.por_severidad || {};
+            var sevKeys = Object.keys(sevs);
+            if (sevKeys.length) {
+                html += '<div class="sev-badges">';
+                sevKeys.forEach(function(k) {
+                    html += '<div class="sev-badge ' + k.toLowerCase() + '"><span class="sev-dot"></span>' + k + ': ' + sevs[k] + '</div>';
+                });
+                html += '</div>';
+            }
+
+            /* Analyst bars */
+            var analysts = s.por_analista || {};
+            var aKeys = Object.keys(analysts);
+            if (aKeys.length) {
+                var maxA = Math.max.apply(null, aKeys.map(function(k) { return analysts[k]; }));
+                html += '<div class="analyst-bars">';
+                aKeys.forEach(function(k) {
+                    var pct = maxA > 0 ? Math.round(analysts[k] / maxA * 100) : 0;
+                    html += '<div class="analyst-row"><span class="analyst-name" title="' + escHtml(k) + '">' + escHtml(k.split('@')[0]) + '</span>' +
+                        '<div class="analyst-bar-track"><div class="analyst-bar-fill" style="width:' + pct + '%"></div></div>' +
+                        '<span class="analyst-bar-count">' + analysts[k] + '</span></div>';
+                });
+                html += '</div>';
+            }
+
+            /* Session hourly chart */
+            var porHora = s.por_hora || {};
+            if (Object.keys(porHora).length) {
+                html += '<div style="padding:4px 20px 14px;height:220px;"><canvas id="sessionHourlyChart"></canvas></div>';
+            }
+            html += '</div>';
+        }
+
+        /* ── Log viewer ── */
+        html += '<div class="log-viewer">' +
+            '<div class="log-viewer-header"><span>' + escHtml(d.label || '') + '</span>' +
+            '<span class="log-viewer-meta">' + d.lines.length + ' l\u00edneas</span></div>' +
+            '<div class="log-toolbar">' +
+            '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--text-muted)" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>' +
+            '<input type="text" id="logSearch" placeholder="Buscar en log..." oninput="filterLog()">' +
+            '<button class="btn-sev active" data-lsev="all" onclick="setLogSev(this)">Todos</button>' +
+            '<button class="btn-sev" data-lsev="assign" onclick="setLogSev(this)">Asignaciones</button>' +
+            '<button class="btn-sev" data-lsev="warn" onclick="setLogSev(this)">Avisos</button>' +
+            '<button class="btn-sev" data-lsev="ciclo" onclick="setLogSev(this)">Ciclos</button>' +
+            '<span class="log-filter-count" id="logFilterCount"></span>' +
+            '</div>';
+
+        html += '<div class="log-viewer-body" id="logBody">';
+        if (!d.lines.length) {
+            html += '<div class="log-empty">Log vac\u00edo</div>';
+        } else {
+            d.lines.forEach(function(line, i) {
+                html += '<div class="log-line' + lineSevClass(line, i) + '">' + escHtml(line) + '</div>';
+            });
+        }
+        html += '</div></div>';
+
+        panel.innerHTML = html;
+        logFilterSev = 'all';
+
+        /* Render session hourly chart */
+        var porHora = (s && s.por_hora) ? s.por_hora : {};
+        var phEl = document.getElementById('sessionHourlyChart');
+        if (phEl && Object.keys(porHora).length) {
+            var hrs = [], vals = [];
+            for (var h = 7; h <= 19; h++) {
+                var k = (h < 10 ? '0' : '') + h;
+                hrs.push(k + ':00');
+                vals.push(porHora[k] || 0);
+            }
+            if (sessionChart) sessionChart.destroy();
+            sessionChart = new Chart(phEl, {
+                type: 'line',
+                data: { labels: hrs, datasets: [{ label: 'Tickets', data: vals,
+                    borderColor: '#bf8d07', backgroundColor: 'rgba(191,141,7,0.15)',
+                    fill: true, tension: 0.35, pointRadius: 4, pointBackgroundColor: '#bf8d07' }] },
+                options: chartOpts('Actividad por hora (sesi\u00f3n)', 11)
+            });
+        }
+    }
+
+    /* ═══════════════ Log filter / search ═══════════════ */
+    function filterLog() {
+        var q = ((document.getElementById('logSearch') || {}).value || '').toLowerCase().trim();
+        var body = document.getElementById('logBody');
+        if (!body) return;
+        var lines = body.querySelectorAll('.log-line');
+        var visible = 0, total = lines.length;
+        lines.forEach(function(el) {
+            var text = el.textContent.toLowerCase();
+            var matchText = !q || text.indexOf(q) !== -1;
+            var matchSev = true;
+            if (logFilterSev === 'assign') matchSev = text.indexOf('\u2192') !== -1 && text.indexOf('ticket') !== -1;
+            else if (logFilterSev === 'warn') matchSev = text.indexOf('\u26a0') !== -1 || text.indexOf('error') !== -1;
+            else if (logFilterSev === 'ciclo') matchSev = text.indexOf('ciclo') !== -1;
+            var show = matchText && matchSev;
+            el.style.display = show ? '' : 'none';
+            if (show) visible++;
+            /* Highlight */
+            if (q && show) {
+                var orig = el.getAttribute('data-orig') || el.textContent;
+                el.setAttribute('data-orig', orig);
+                var re = new RegExp('(' + q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + ')', 'gi');
+                el.innerHTML = escHtml(orig).replace(re, '<mark>$1</mark>');
+            } else if (el.getAttribute('data-orig')) {
+                el.textContent = el.getAttribute('data-orig');
+            }
+        });
+        var info = document.getElementById('logFilterCount');
+        if (info) info.textContent = (q || logFilterSev !== 'all') ? visible + ' de ' + total : '';
+    }
+
+    function setLogSev(btn) {
+        btn.parentElement.querySelectorAll('.btn-sev').forEach(function(b) { b.classList.remove('active'); });
+        btn.classList.add('active');
+        logFilterSev = btn.dataset.lsev;
+        filterLog();
+    }
+
+    /* ═══════════════ Compare ═══════════════ */
+    function toggleCompareMode() {
+        isCompareMode = document.getElementById('compareMode').checked;
+        document.querySelectorAll('.cmp-check').forEach(function(c) {
+            c.style.display = isCompareMode ? 'inline' : 'none';
+            c.checked = false;
+        });
+        document.getElementById('compareBtn').style.display = 'none';
+        document.getElementById('compareCount').textContent = '';
+        compareSelected = [];
+        if (!isCompareMode) document.getElementById('comparePanel').style.display = 'none';
+    }
+
+    function updateCompareSelection() {
+        compareSelected = [];
+        document.querySelectorAll('.cmp-check:checked').forEach(function(c) { compareSelected.push(c.dataset.path); });
+        var n = compareSelected.length;
+        document.getElementById('compareCount').textContent = n > 0 ? n + ' seleccionadas' : '';
+        document.getElementById('compareBtn').style.display = n >= 2 ? '' : 'none';
+    }
+
+    function doCompare() {
+        if (compareSelected.length < 2) return;
+        var qs = compareSelected.map(function(f) { return 'files=' + encodeURIComponent(f); }).join('&');
+        fetch('/api/historico/compare?' + qs)
+        .then(function(r) { return r.json(); })
+        .then(function(d) {
+            var panel = document.getElementById('comparePanel');
+            panel.style.display = '';
+            var labels = d.analysts || [];
+            var datasets = [];
+            (d.sessions || []).forEach(function(sess, i) {
+                var data = labels.map(function(a) { return (sess.stats.por_analista || {})[a] || 0; });
+                datasets.push({ label: sess.label, data: data, backgroundColor: chartColors[i % chartColors.length], borderRadius: 3 });
+            });
+            var short = labels.map(function(a) { return a.split('@')[0]; });
+            if (compareChart) compareChart.destroy();
+            compareChart = new Chart(document.getElementById('chartCompare'), {
+                type: 'bar',
+                data: { labels: short, datasets: datasets },
+                options: chartOpts('Comparativa: tickets por analista', 13)
+            });
+            panel.scrollIntoView({ behavior: 'smooth' });
+        });
+    }
+
+    /* ═══════════════ Excel Export ═══════════════ */
+    function exportExcel(path) { window.open('/api/historico/export?file=' + path, '_blank'); }
+
+    /* ═══════════════ Live SSE ═══════════════ */
+    function startLiveStream(path) {
+        stopLive();
+        liveSSE = new EventSource('/api/stream/historico-live');
+        liveSSE.addEventListener('update', function(e) {
+            try {
+                var d = JSON.parse(e.data);
+                if (d.active && d.lines) {
+                    d.is_active = true;
+                    d.label = path.split('/').pop();
+                    renderLogPanel(d, path);
+                    var body = document.getElementById('logBody');
+                    if (body) body.scrollTop = body.scrollHeight;
+                }
+            } catch(ex) {}
+        });
+        liveSSE.addEventListener('status', function(e) {
+            try {
+                var d = JSON.parse(e.data);
+                if (!d.active) { stopLive(); loadLog(path); }
+            } catch(ex) {}
+        });
+        liveSSE.onerror = function() { stopLive(); };
+    }
+
+    function stopLive() { if (liveSSE) { liveSSE.close(); liveSSE = null; } }
+
+    /* ═══════════════ Keyboard navigation ═══════════════ */
+    document.addEventListener('keydown', function(e) {
+        if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
+        if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+        e.preventDefault();
+        var items = allLogItems.filter(function(el) { return el.offsetParent !== null; });
+        var idx = -1;
+        for (var i = 0; i < items.length; i++) {
+            if (items[i].classList.contains('active')) { idx = i; break; }
+        }
+        idx = e.key === 'ArrowDown' ? Math.min(idx + 1, items.length - 1) : Math.max(idx - 1, 0);
+        if (idx >= 0 && items[idx]) {
+            selectLog(items[idx], items[idx].dataset.path);
+            items[idx].scrollIntoView({ block: 'nearest' });
+        }
+    });
+
+    /* ═══════════════ Helpers ═══════════════ */
+    var chartColors = ['#5b6273','#bf8d07','#6c9bd1','#e65100','#2e7d32','#9c27b0','#00838f','#c62828','#1565c0','#4e342e'];
+
+    function escHtml(s) { var d = document.createElement('div'); d.textContent = s; return d.innerHTML; }
+
+    function statBox(val, lbl, small) {
+        var cls = small ? 'stat' : 'dash';
+        return '<div class="' + cls + '-stat"><div class="' + cls + '-val">' + val + '</div><div class="' + cls + '-lbl">' + lbl + '</div></div>';
+    }
+
+    function chartOpts(title, fontSize) {
+        return {
+            responsive: true, maintainAspectRatio: false,
+            plugins: { legend: { display: false }, title: { display: true, text: title, font: { size: fontSize || 12 } } },
+            scales: { y: { beginAtZero: true, ticks: { stepSize: 1 } } }
+        };
+    }
+
+    function lineSevClass(line, i) {
+        if (i < 4) return ' header-line';
+        if (line.indexOf('[CRITICAL]') !== -1) return ' sev-critical';
+        if (line.indexOf('[HIGH]') !== -1) return ' sev-high';
+        if (line.indexOf('\u26a0') !== -1) return ' sev-warn';
+        if (line.indexOf('Ciclo:') !== -1) return ' sev-info';
+        if (line.indexOf('completado') !== -1 || line.indexOf('ACTIVADA') !== -1) return ' sev-success';
+        return '';
+    }
+
+    /* ═══════════════ Init ═══════════════ */
+    loadDashboard();
+    {% if selected %}
+    loadLog('{{ selected }}');
+    {% endif %}
+    </script>
+</body>
+</html>

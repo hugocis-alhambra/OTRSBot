@@ -1,0 +1,12 @@
+Sesión auto-asignación
+Inicio: 25/02/2026 09:58:11
+Fin:    25/02/2026 10:14:35
+============================================================
+
+[09:58:11] Auto-asignación ACTIVADA
+[10:01:21] Ciclo: 1 tickets → 1 grupo(s) | Hoy: luis.albarran=0(0✓), luis.ramos=0(0✓), juanramon.gonzalez=0(0✓), hugo.cisneros=0(0✓) | Pendientes: luis.albarran=10, luis.ramos=12, juanramon.gonzalez=11, hugo.cisneros=0
+[10:01:21] 📋 Roles activos: luis.albarran=AM
+[10:01:21] ⚠ luis.ramos tiene 2 ticket(s) estancado(s) (>4h sin resolver)
+[10:01:21] ⚠ Pendientes altos (≥5): luis.albarran, luis.ramos, juanramon.gonzalez
+[10:01:22] [MEDIUM] 1 ticket(s) (1706) → hugo.cisneros (hoy: 1, pendientes: 1) | Nº: 2026022599000609
+[10:01:22] Ciclo completado: 1 ticket(s) asignados

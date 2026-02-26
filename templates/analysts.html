@@ -1,0 +1,1084 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>OTRS BOT - Panel de Analistas</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="icon" href="{{ url_for('static', filename='logo.ico') }}" type="image/x-icon">
+    <style>
+        :root {
+            --primary: #5b6273;
+            --primary-dark: #474d5e;
+            --primary-light: #6e7487;
+            --accent: #bf8d07;
+            --accent-light: #d9a51a;
+            --accent-dark: #9a7206;
+            --bg: #f6f7f6;
+            --bg-card: #ffffff;
+            --bg-header: #5b6273;
+            --text: #2d2f36;
+            --text-light: #6b6e7a;
+            --text-muted: #9b9da6;
+            --border: #e2e3e5;
+            --border-light: #eeeff1;
+            --shadow: 0 1px 3px rgba(91,98,115,0.08), 0 4px 12px rgba(91,98,115,0.06);
+            --shadow-lg: 0 4px 20px rgba(91,98,115,0.12);
+            --radius: 10px;
+        }
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        body {
+            font-family: 'Inter', 'Segoe UI', sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            min-height: 100vh;
+        }
+
+        /* ── Header ── */
+        .header {
+            background: var(--bg-header);
+            padding: 0 32px;
+            height: 64px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            box-shadow: 0 2px 8px rgba(91,98,115,0.15);
+            position: sticky;
+            top: 0;
+            z-index: 100;
+        }
+        .header-left {
+            display: flex;
+            align-items: center;
+            gap: 14px;
+        }
+        .header-logo {
+            height: 36px;
+            border-radius: 6px;
+            background: #fff;
+            padding: 3px;
+        }
+        .header h1 {
+            font-size: 1.15rem;
+            font-weight: 600;
+            color: #fff;
+            letter-spacing: -0.3px;
+        }
+
+        /* ── Navbar ── */
+        .navbar {
+            background: var(--primary-dark);
+            padding: 0 32px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            position: sticky;
+            top: 64px;
+            z-index: 99;
+            box-shadow: 0 1px 4px rgba(0,0,0,0.1);
+        }
+        .nav-links { display: flex; align-items: center; gap: 0; }
+        .nav-mascot { height: 32px; margin-left: 12px; filter: drop-shadow(0 1px 2px rgba(0,0,0,0.3)); }
+        .nav-link {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            padding: 12px 22px;
+            color: rgba(255,255,255,0.65);
+            text-decoration: none;
+            font-size: 0.88rem;
+            font-weight: 500;
+            transition: all 0.2s;
+            border-bottom: 3px solid transparent;
+            position: relative;
+        }
+        .nav-link:hover {
+            color: #fff;
+            background: rgba(255,255,255,0.06);
+        }
+        .nav-link.active {
+            color: #fff;
+            border-bottom-color: var(--accent);
+            background: rgba(255,255,255,0.08);
+        }
+        .nav-link svg { opacity: 0.8; }
+        .nav-link.active svg { opacity: 1; }
+        .nav-badge {
+            background: var(--accent);
+            color: #fff;
+            font-size: 0.7rem;
+            font-weight: 700;
+            padding: 2px 8px;
+            border-radius: 10px;
+            margin-left: 4px;
+        }
+
+        .container { max-width: 1440px; margin: 0 auto; padding: 24px 32px; }
+
+        .error-box {
+            background: #fce4ec;
+            color: #b71c1c;
+            padding: 14px 20px;
+            border-radius: var(--radius);
+            margin-bottom: 16px;
+            border: 1px solid #f8bbd0;
+            font-size: 0.9rem;
+        }
+
+        /* ── Stats bar ── */
+        .stats-bar {
+            display: flex;
+            gap: 16px;
+            margin-bottom: 24px;
+        }
+        .stat-card {
+            background: var(--bg-card);
+            border: 1px solid var(--border);
+            border-radius: var(--radius);
+            padding: 16px 22px;
+            flex: 1;
+            box-shadow: var(--shadow);
+        }
+        .stat-card .stat-label {
+            font-size: 0.75rem;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            color: var(--text-muted);
+            font-weight: 600;
+            margin-bottom: 4px;
+        }
+        .stat-card .stat-value {
+            font-size: 1.6rem;
+            font-weight: 700;
+            color: var(--primary);
+        }
+        .stat-card .stat-value.accent { color: var(--accent); }
+
+        /* ── Analyst cards ── */
+        .analyst-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+            margin-bottom: 24px;
+        }
+        .analyst-card {
+            background: var(--bg-card);
+            border: 1px solid var(--border);
+            border-radius: var(--radius);
+            box-shadow: var(--shadow);
+            overflow: hidden;
+            transition: box-shadow 0.2s;
+        }
+        .analyst-card:hover { box-shadow: var(--shadow-lg); }
+        .analyst-card-header {
+            background: var(--primary);
+            padding: 16px 20px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+        }
+        .analyst-info {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+        }
+        .analyst-avatar {
+            width: 40px; height: 40px;
+            border-radius: 50%;
+            background: var(--accent);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: #fff;
+            font-weight: 700;
+            font-size: 1rem;
+            text-transform: uppercase;
+        }
+        .analyst-name {
+            color: #fff;
+            font-weight: 600;
+            font-size: 0.95rem;
+        }
+        .analyst-email {
+            color: rgba(255,255,255,0.6);
+            font-size: 0.78rem;
+        }
+        .analyst-count-badge {
+            background: rgba(255,255,255,0.2);
+            color: #fff;
+            padding: 6px 14px;
+            border-radius: 20px;
+            font-size: 0.88rem;
+            font-weight: 700;
+        }
+        .analyst-count-badge.has-tickets {
+            background: var(--accent);
+        }
+        .role-badge {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            width: 24px; height: 24px;
+            border-radius: 50%;
+            flex-shrink: 0;
+            margin-left: 6px;
+        }
+        .role-badge svg { width: 14px; height: 14px; }
+        .role-badge-checklist { background: #fff3e0; color: #e65100; }
+        .role-badge-alert { background: #fce4ec; color: #c62828; }
+        .role-badge-otrs { background: #e8f5e9; color: #2e7d32; }
+        .analyst-card-body {
+            padding: 0;
+            max-height: 320px;
+            overflow-y: auto;
+        }
+        .ticket-row {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            padding: 10px 20px;
+            border-bottom: 1px solid var(--border-light);
+            font-size: 0.84rem;
+            transition: background 0.12s;
+        }
+        .ticket-row:last-child { border-bottom: none; }
+        .ticket-row:hover { background: #f8f8f9; }
+        .ticket-id {
+            color: var(--primary);
+            font-weight: 600;
+            min-width: 70px;
+        }
+        .ticket-title-col {
+            flex: 1;
+            font-weight: 500;
+            color: var(--text);
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+        .ticket-date {
+            color: var(--text-muted);
+            font-size: 0.78rem;
+            white-space: nowrap;
+        }
+        .state-badge {
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+            padding: 3px 10px;
+            border-radius: 20px;
+            font-size: 0.72rem;
+            font-weight: 600;
+            text-transform: uppercase;
+            letter-spacing: 0.3px;
+            white-space: nowrap;
+        }
+        .state-pending {
+            background: #fff3e0;
+            color: #e65100;
+        }
+        .state-treated {
+            background: #e8f5e9;
+            color: #2e7d32;
+        }
+        .empty-analyst {
+            padding: 32px 20px;
+            text-align: center;
+            color: var(--text-muted);
+            font-size: 0.88rem;
+        }
+        .empty-analyst .icon {
+            font-size: 1.8rem;
+            margin-bottom: 6px;
+            opacity: 0.4;
+        }
+
+        .analyst-card { cursor: pointer; }
+
+        /* ── Modal overlay ── */
+        .modal-overlay {
+            position: fixed;
+            inset: 0;
+            background: rgba(0,0,0,0.45);
+            z-index: 1000;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            opacity: 0;
+            pointer-events: none;
+            transition: opacity 0.25s;
+        }
+        .modal-overlay.open { opacity: 1; pointer-events: auto; }
+        .modal {
+            background: var(--bg-card);
+            border-radius: var(--radius);
+            box-shadow: 0 12px 48px rgba(0,0,0,0.25);
+            width: 1050px;
+            max-width: 94vw;
+            max-height: 88vh;
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+            transform: translateY(20px) scale(0.97);
+            transition: transform 0.25s;
+        }
+        .modal-overlay.open .modal { transform: translateY(0) scale(1); }
+        .modal-header {
+            background: var(--primary);
+            padding: 20px 28px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            flex-shrink: 0;
+        }
+        .modal-header .analyst-info { gap: 14px; }
+        .modal-header .analyst-avatar {
+            width: 48px; height: 48px;
+            font-size: 1.2rem;
+        }
+        .modal-header .analyst-name { font-size: 1.1rem; }
+        .modal-header .analyst-email { font-size: 0.82rem; }
+        .modal-close {
+            background: rgba(255,255,255,0.15);
+            border: none;
+            color: #fff;
+            width: 36px; height: 36px;
+            border-radius: 50%;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            transition: background 0.2s;
+            flex-shrink: 0;
+        }
+        .modal-close:hover { background: rgba(255,255,255,0.3); }
+        .modal-stats {
+            display: flex;
+            gap: 12px;
+            padding: 16px 28px;
+            border-bottom: 1px solid var(--border);
+            flex-shrink: 0;
+        }
+        .modal-stat {
+            padding: 10px 18px;
+            background: var(--bg);
+            border-radius: 8px;
+            border: 1px solid var(--border-light);
+        }
+        .modal-stat .ms-label {
+            font-size: 0.7rem;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            color: var(--text-muted);
+            font-weight: 600;
+            margin-bottom: 2px;
+        }
+        .modal-stat .ms-value {
+            font-size: 1.2rem;
+            font-weight: 700;
+            color: var(--primary);
+        }
+        .modal-stat .ms-value.accent { color: var(--accent); }
+        .prio-badges { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 4px; }
+        .prio-badge {
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+            padding: 3px 10px;
+            border-radius: 12px;
+            font-size: 0.75rem;
+            font-weight: 600;
+            background: var(--bg);
+            border: 1px solid var(--border-light);
+            color: var(--text);
+        }
+        .prio-badge .prio-count {
+            background: var(--primary);
+            color: #fff;
+            padding: 1px 6px;
+            border-radius: 8px;
+            font-size: 0.68rem;
+        }
+        .modal-body {
+            flex: 1;
+            overflow-y: auto;
+            padding: 0;
+        }
+        .modal-body .ticket-row {
+            padding: 12px 28px;
+            cursor: pointer;
+            text-decoration: none;
+            color: inherit;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+        .modal-body .ticket-row:hover { background: #f4f5f7; }
+        .modal-body a.ticket-row { display: flex; }
+        .modal-body .ticket-title-col {
+            white-space: normal;
+            line-height: 1.35;
+        }
+        .modal-empty {
+            padding: 48px 28px;
+            text-align: center;
+            color: var(--text-muted);
+            font-size: 0.95rem;
+        }
+        .modal-empty .icon { font-size: 2.2rem; margin-bottom: 8px; opacity: 0.35; }
+        .ticket-customer {
+            font-size: 0.76rem;
+            color: var(--text-muted);
+            margin-top: 2px;
+        }
+
+        /* ── Monitoring panel ── */
+        .monitor-panel {
+            background: var(--bg-card);
+            border: 1px solid var(--border);
+            border-radius: var(--radius);
+            box-shadow: var(--shadow);
+            padding: 20px 24px;
+            margin-bottom: 24px;
+        }
+        .monitor-title {
+            font-size: 0.92rem;
+            font-weight: 700;
+            color: var(--text);
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            margin-bottom: 16px;
+        }
+        .monitor-title svg { color: var(--accent); }
+        .load-bars {
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+        }
+        .load-row {
+            display: flex;
+            align-items: center;
+            gap: 14px;
+        }
+        .load-name {
+            min-width: 140px;
+            font-size: 0.84rem;
+            font-weight: 600;
+            color: var(--text);
+            white-space: nowrap;
+        }
+        .load-bar-wrap {
+            flex: 1;
+            background: var(--border-light);
+            border-radius: 6px;
+            height: 22px;
+            position: relative;
+            overflow: hidden;
+        }
+        .load-bar-fill {
+            height: 100%;
+            border-radius: 6px;
+            transition: width 0.5s ease;
+            min-width: 2px;
+        }
+        .load-bar-fill.green { background: linear-gradient(90deg, #43a047, #66bb6a); }
+        .load-bar-fill.yellow { background: linear-gradient(90deg, #ef6c00, #ffa726); }
+        .load-bar-fill.red { background: linear-gradient(90deg, #c62828, #ef5350); }
+        .load-count {
+            min-width: 40px;
+            text-align: right;
+            font-size: 0.88rem;
+            font-weight: 700;
+            color: var(--text);
+        }
+        .load-tags {
+            display: flex;
+            gap: 6px;
+            min-width: 120px;
+        }
+        .tag-stale {
+            display: inline-flex;
+            align-items: center;
+            gap: 3px;
+            font-size: 0.72rem;
+            font-weight: 600;
+            padding: 2px 8px;
+            border-radius: 10px;
+            background: #fff3e0;
+            color: #e65100;
+            border: 1px solid #ffcc80;
+        }
+        .tag-stale.alert {
+            background: #fce4ec;
+            color: #c62828;
+            border-color: #ef9a9a;
+            animation: pulse-tag 2s ease-in-out infinite;
+        }
+        .tag-ok {
+            display: inline-flex;
+            align-items: center;
+            gap: 3px;
+            font-size: 0.72rem;
+            font-weight: 600;
+            padding: 2px 8px;
+            border-radius: 10px;
+            background: #e8f5e9;
+            color: #2e7d32;
+            border: 1px solid #a5d6a7;
+        }
+        @keyframes pulse-tag {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.6; }
+        }
+        .monitor-footer {
+            margin-top: 14px;
+            padding-top: 12px;
+            border-top: 1px solid var(--border-light);
+            display: flex;
+            gap: 24px;
+            flex-wrap: wrap;
+        }
+        .monitor-metric {
+            font-size: 0.78rem;
+            color: var(--text-light);
+        }
+        .monitor-metric strong {
+            color: var(--text);
+            font-weight: 700;
+        }
+
+        /* ── Métricas de resolución ── */
+        .resolution-panel {
+            background: var(--bg-card);
+            border-radius: var(--radius);
+            box-shadow: var(--shadow);
+            border: 1px solid var(--border);
+            padding: 20px;
+            margin-bottom: 20px;
+        }
+        .resolution-title {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            font-weight: 600;
+            color: var(--primary-dark);
+            margin-bottom: 16px;
+            font-size: 0.92rem;
+        }
+        .resolution-stats {
+            display: flex;
+            gap: 24px;
+            flex-wrap: wrap;
+            margin-bottom: 14px;
+        }
+        .resolution-stat {
+            text-align: center;
+        }
+        .resolution-stat .rs-value {
+            font-size: 1.4rem;
+            font-weight: 700;
+            color: var(--primary-dark);
+        }
+        .resolution-stat .rs-value.green { color: #2e7d32; }
+        .resolution-stat .rs-label {
+            font-size: 0.72rem;
+            color: var(--text-muted);
+            text-transform: uppercase;
+            font-weight: 600;
+            letter-spacing: 0.3px;
+            margin-top: 2px;
+        }
+        .resolution-rows { }
+        .resolution-row {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            padding: 8px 0;
+            border-top: 1px solid var(--border-light);
+            font-size: 0.82rem;
+            flex-wrap: wrap;
+        }
+        .resolution-row:first-child { border-top: none; }
+        .res-name {
+            min-width: 140px;
+            font-weight: 500;
+            color: var(--text);
+        }
+        .res-resolved {
+            min-width: 70px;
+            font-weight: 700;
+            color: #2e7d32;
+        }
+        .res-avg {
+            color: var(--text-light);
+            font-size: 0.78rem;
+        }
+        .resolution-loading {
+            padding: 12px;
+            color: var(--text-muted);
+            font-size: 0.82rem;
+            text-align: center;
+        }
+    </style>
+</head>
+<body>
+    <!-- Header -->
+    <div class="header">
+        <div class="header-left">
+            <img src="{{ url_for('static', filename='logo.png') }}" alt="Logo" class="header-logo">
+            <h1>OTRS BOT &mdash; Asignador de Tickets</h1>
+        </div>
+    </div>
+
+    <!-- Navbar -->
+    <nav class="navbar">
+        <div class="nav-links">
+            <a href="/" class="nav-link">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/></svg>
+                Asignar Tickets
+            </a>
+            <a href="/analysts" class="nav-link active">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+                Panel Analistas
+                <span class="nav-badge">{{ total_pending }}</span>
+            </a>
+            <a href="/historico" class="nav-link">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/></svg>
+                Hist&oacute;rico
+            </a>
+            <a href="/settings" class="nav-link">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+                Configuraci&oacute;n
+            </a>
+        </div>
+        <img src="{{ url_for('static', filename='logo.ico') }}" alt="" class="nav-mascot">
+    </nav>
+
+    <div class="container">
+        {% if error %}
+        <div class="error-box">{{ error }}</div>
+        {% endif %}
+
+        <!-- Stats -->
+        <div class="stats-bar">
+            <div class="stat-card">
+                <div class="stat-label">Total pendientes</div>
+                <div class="stat-value accent">{{ total_pending }}</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-label">Analistas N1</div>
+                <div class="stat-value">{{ analysts|length }}</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-label">Media de Tickets por analista</div>
+                <div class="stat-value">{{ (total_pending / analysts|length)|round(1) if analysts|length > 0 else 0 }}</div>
+            </div>
+            {% if today_schedule %}
+            <div class="stat-card">
+                <div class="stat-label">Roles hoy</div>
+                <div class="stat-value" style="font-size:0.78rem;line-height:1.5;">
+                    {% if today_schedule.checklist %}<span title="Checklist 08–09"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#e65100" stroke-width="2.5" style="vertical-align:-2px;"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 01-2 2H5a2 2 0 01-2-2V5a2 2 0 012-2h11"/></svg> {{ today_schedule.checklist.split('@')[0] if '@' in today_schedule.checklist else today_schedule.checklist.split(' ')[0] }}</span><br>{% endif %}
+                    {% if today_schedule.alert_am %}<span title="Alertas AM 08–14"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#c62828" stroke-width="2.5" style="vertical-align:-2px;"><path d="M18 8A6 6 0 006 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 01-3.46 0"/></svg> {{ today_schedule.alert_am.split('@')[0] if '@' in today_schedule.alert_am else today_schedule.alert_am.split(' ')[0] }}</span>{% endif %}
+                </div>
+            </div>
+            {% endif %}
+        </div>
+
+        <!-- Monitoring panel -->
+        <div class="monitor-panel">
+            <div class="monitor-title">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>
+                Monitorizaci&oacute;n de carga
+            </div>
+            <div class="load-bars">
+                {% set max_tickets = [0] %}
+                {% for a in analysts %}
+                    {% set data = analyst_data.get(a, {'count': 0}) %}
+                    {% if data.count > max_tickets[0] %}
+                        {% if max_tickets.append(data.count) %}{% endif %}
+                        {% if max_tickets.pop(0) is not none %}{% endif %}
+                    {% endif %}
+                {% endfor %}
+                {% set bar_max = [max_tickets[0], max_load_cap] | max %}
+
+                {% for a in analysts %}
+                {% set data = analyst_data.get(a, {'count': 0}) %}
+                {% set count = data.count %}
+                {% set stale_count = stale_info.get(a, 0) %}
+                {% set pct = (count / bar_max * 100) if bar_max > 0 else 0 %}
+                {% set bar_class = 'green' if count < (max_load_cap * 0.5) else ('yellow' if count < max_load_cap else 'red') %}
+                <div class="load-row">
+                    <span class="load-name">{{ a.split('@')[0] | replace('.', ' ') | title }}</span>
+                    <div class="load-bar-wrap">
+                        <div class="load-bar-fill {{ bar_class }}" style="width: {{ pct }}%"></div>
+                    </div>
+                    <span class="load-count">{{ count }}</span>
+                    <div class="load-tags">
+                        {% set replied_count = reply_info.get(a, {}).get('replied', 0) %}
+                        {% if replied_count > 0 %}
+                        <span class="tag-ok">&#10003; {{ replied_count }} tratado{{ 's' if replied_count != 1 else '' }}</span>
+                        {% endif %}
+                        {% if stale_count > 0 %}
+                        <span class="tag-stale {{ 'alert' if stale_count >= 5 else '' }}">
+                            &#9888; {{ stale_count }} sin tratar (&gt;{{ stale_hours }}h)
+                        </span>
+                        {% elif replied_count == 0 %}
+                        <span class="tag-ok">&#10003; al d&iacute;a</span>
+                        {% endif %}
+                    </div>
+                </div>
+                {% endfor %}
+            </div>
+            <div class="monitor-footer">
+                {% set counts = [] %}
+                {% for a in analysts %}
+                    {% if counts.append(analyst_data.get(a, {'count': 0}).count) %}{% endif %}
+                {% endfor %}
+                {% set avg = (total_pending / analysts|length)|round(1) if analysts|length > 0 else 0 %}
+                {% set min_val = counts | min if counts else 0 %}
+                {% set max_val = counts | max if counts else 0 %}
+                <span class="monitor-metric">Media: <strong>{{ avg }}</strong> tickets</span>
+                <span class="monitor-metric">M&iacute;n: <strong>{{ min_val }}</strong></span>
+                <span class="monitor-metric">M&aacute;x: <strong>{{ max_val }}</strong></span>
+                <span class="monitor-metric">Desviaci&oacute;n: <strong>{{ (max_val - min_val) }}</strong></span>
+                <span class="monitor-metric">Cap de carga: <strong>{{ max_load_cap }}</strong></span>
+                {% set total_stale = stale_info.values() | sum %}
+                {% if total_stale > 0 %}
+                <span class="monitor-metric" style="color:#c62828;">&#9888; Sin tratar (&gt;{{ stale_hours }}h): <strong>{{ total_stale }}</strong></span>
+                {% endif %}
+                {% set replied_totals = [] %}
+                {% for a in analysts %}
+                    {% if replied_totals.append(reply_info.get(a, {}).get('replied', 0)) %}{% endif %}
+                {% endfor %}
+                {% set total_replied = replied_totals | sum %}
+                {% if total_replied > 0 %}
+                <span class="monitor-metric" style="color:#2e7d32;">&#10003; Tratados por SOC: <strong>{{ total_replied }}</strong> / {{ total_pending }}</span>
+                {% endif %}
+            </div>
+        </div>
+
+        <!-- Analyst cards -->
+        <div class="analyst-grid">
+            {% for analyst in analysts %}
+            {% set data = analyst_data.get(analyst, {'count': 0, 'tickets': []}) %}
+            <div class="analyst-card" onclick="openModal('{{ analyst }}')">
+                <div class="analyst-card-header">
+                    <div class="analyst-info">
+                        <div class="analyst-avatar">{{ analyst.split('.')[0][0] }}{{ analyst.split('.')[1][0] if '.' in analyst.split('@')[0] else '' }}</div>
+                        <div>
+                            <div class="analyst-name">{{ analyst.split('@')[0] | replace('.', ' ') | title }}</div>
+                            <div class="analyst-email">{{ analyst }}
+                                {% if schedule_roles.get(analyst) == 'checklist' %}
+                                <span class="role-badge role-badge-checklist" title="Checklist (08–09)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg></span>
+                                {% elif schedule_roles.get(analyst) == 'alert_monitoring' %}
+                                <span class="role-badge role-badge-alert" title="Alert Monitoring"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg></span>
+                                {% endif %}
+                            </div>
+                        </div>
+                    </div>
+                    <div class="analyst-count-badge {{ 'has-tickets' if data.count > 0 else '' }}">{{ data.count }}</div>
+                </div>
+                <div class="analyst-card-body">
+                    {% if data.tickets %}
+                        {% for t in data.tickets %}
+                        <div class="ticket-row">
+                            <span class="ticket-id">#{{ t.ticket_number }}</span>
+                            <span class="ticket-title-col" title="{{ t.title }}">{{ t.title }}</span>
+                            {% if t.replied %}
+                            <span class="state-badge state-treated">&#10003; tratado</span>
+                            {% else %}
+                            <span class="state-badge state-pending">&#9679; pending</span>
+                            {% endif %}
+                            <span class="ticket-date">{{ t.create_time.strftime('%d/%m/%Y') if t.create_time else '&ndash;' }}</span>
+                        </div>
+                        {% endfor %}
+                    {% else %}
+                        <div class="empty-analyst">
+                            <div class="icon"><svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="var(--text-muted)" stroke-width="1.5"><path d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2"/><rect x="9" y="3" width="6" height="4" rx="1"/></svg></div>
+                            Sin tickets pendientes
+                        </div>
+                    {% endif %}
+                </div>
+            </div>
+            {% endfor %}
+        </div>
+
+        <!-- Resolution metrics panel (loaded via JS) -->
+        <div class="resolution-panel" id="resolutionPanel">
+            <div class="resolution-title">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+                M&eacute;tricas de resoluci&oacute;n &mdash; Hoy
+            </div>
+            <div class="resolution-loading" id="resLoading">Cargando m&eacute;tricas...</div>
+            <div class="resolution-stats" id="resStats" style="display:none"></div>
+            <div class="resolution-rows" id="resRows" style="display:none"></div>
+        </div>
+    </div>
+
+    <!-- Modal detalle analista -->
+    <div class="modal-overlay" id="modalOverlay" onclick="if(event.target===this)closeModal()">
+        <div class="modal">
+            <div class="modal-header">
+                <div class="analyst-info">
+                    <div class="analyst-avatar" id="modalAvatar"></div>
+                    <div>
+                        <div class="analyst-name" id="modalName"></div>
+                        <div class="analyst-email" id="modalEmail"></div>
+                    </div>
+                </div>
+                <button class="modal-close" onclick="closeModal()">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                </button>
+            </div>
+            <div class="modal-stats" id="modalStats"></div>
+            <!-- Modal filters -->
+            <div style="padding:10px 28px 0;display:flex;gap:10px;align-items:center;flex-wrap:wrap;border-bottom:1px solid var(--border);padding-bottom:10px;" id="modalFilters">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="var(--text-muted)" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+                <input type="text" id="modalFilterInput" placeholder="Buscar por t&iacute;tulo, n&uacute;mero, cliente…"
+                       style="flex:1;min-width:160px;padding:7px 12px;border:1px solid var(--border);border-radius:8px;font-size:0.84rem;font-family:inherit;background:var(--bg);color:var(--text);"
+                       oninput="applyModalFilter()">
+                <div style="display:flex;gap:5px;align-items:center;">
+                    <button type="button" class="btn-sev active" data-msev="all" onclick="setModalSeverity(this)"
+                            style="padding:3px 10px;border:1px solid var(--border);border-radius:6px;font-size:0.75rem;cursor:pointer;background:var(--primary);color:#fff;">Todos</button>
+                    <button type="button" class="btn-sev" data-msev="critical" onclick="setModalSeverity(this)"
+                            style="padding:3px 10px;border:1px solid var(--border);border-radius:6px;font-size:0.75rem;cursor:pointer;background:var(--bg);color:var(--text);">● CRITICAL <span class="msev-count" id="mCountCritical">0</span></button>
+                    <button type="button" class="btn-sev" data-msev="high" onclick="setModalSeverity(this)"
+                            style="padding:3px 10px;border:1px solid var(--border);border-radius:6px;font-size:0.75rem;cursor:pointer;background:var(--bg);color:var(--text);">● HIGH <span class="msev-count" id="mCountHigh">0</span></button>
+                    <button type="button" class="btn-sev" data-msev="medium" onclick="setModalSeverity(this)"
+                            style="padding:3px 10px;border:1px solid var(--border);border-radius:6px;font-size:0.75rem;cursor:pointer;background:var(--bg);color:var(--text);">● MEDIUM <span class="msev-count" id="mCountMedium">0</span></button>
+                    <button type="button" class="btn-sev" data-msev="low" onclick="setModalSeverity(this)"
+                            style="padding:3px 10px;border:1px solid var(--border);border-radius:6px;font-size:0.75rem;cursor:pointer;background:var(--bg);color:var(--text);">● LOW <span class="msev-count" id="mCountLow">0</span></button>
+                </div>
+                <span id="modalFilterCount" style="color:var(--text-muted);font-size:0.78rem;"></span>
+            </div>
+            <div class="modal-body" id="modalBody"></div>
+        </div>
+    </div>
+
+    <script>
+        // Datos inyectados desde Jinja
+        var analystData = {};
+        {% for analyst in analysts %}
+        {% set data = analyst_data.get(analyst, {'count': 0, 'tickets': []}) %}
+        analystData['{{ analyst }}'] = {
+            name: '{{ analyst.split("@")[0] | replace(".", " ") | title }}',
+            initials: '{{ analyst.split(".")[0][0] }}{{ analyst.split(".")[1][0] if "." in analyst.split("@")[0] else "" }}'.toUpperCase(),
+            count: {{ data.count }},
+            tickets: [
+                {% for t in data.tickets %}
+                {
+                    id: {{ t.ticket_id }},
+                    number: '{{ t.ticket_number }}',
+                    title: {{ t.title | tojson }},
+                    state: '{{ t.state }}',
+                    customer: '{{ t.customer_id }}',
+                    priority: '{{ t.priority }}',
+                    date: '{{ t.create_time.strftime("%d/%m/%Y %H:%M") if t.create_time else "-" }}',
+                    replied: {{ 'true' if t.replied else 'false' }}
+                },
+                {% endfor %}
+            ]
+        };
+        {% endfor %}
+
+        function openModal(email) {
+            var d = analystData[email];
+            if (!d) return;
+            document.getElementById('modalAvatar').textContent = d.initials;
+            document.getElementById('modalName').textContent = d.name;
+            document.getElementById('modalEmail').textContent = email;
+
+            document.getElementById('modalStats').innerHTML =
+                '<div class="modal-stat"><div class="ms-label">Tickets pendientes</div><div class="ms-value accent">' + d.count + '</div></div>' +
+                '<div class="modal-stat" style="flex:1"><div class="ms-label">Prioridades</div><div class="prio-badges">' + getPrioSummary(d.tickets) + '</div></div>';
+
+            var body = document.getElementById('modalBody');
+            var filtersEl = document.getElementById('modalFilters');
+            if (d.tickets.length === 0) {
+                filtersEl.style.display = 'none';
+                body.innerHTML = '<div class="modal-empty"><div class="icon"><svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="var(--text-muted)" stroke-width="1.5"><path d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2"/><rect x="9" y="3" width="6" height="4" rx="1"/></svg></div>Sin tickets pendientes</div>';
+            } else {
+                filtersEl.style.display = 'flex';
+                // Reset filters
+                document.getElementById('modalFilterInput').value = '';
+                currentModalSeverity = 'all';
+                var sevBtns = filtersEl.querySelectorAll('[data-msev]');
+                sevBtns.forEach(function(b) {
+                    b.style.background = b.dataset.msev === 'all' ? 'var(--primary)' : 'var(--bg)';
+                    b.style.color = b.dataset.msev === 'all' ? '#fff' : 'var(--text)';
+                });
+
+                var html = '';
+                for (var i = 0; i < d.tickets.length; i++) {
+                    var t = d.tickets[i];
+                    var sev = getTicketSeverity(t.title);
+                    var stateBadge = t.replied
+                        ? '<span class="state-badge state-treated">&#10003; tratado</span>'
+                        : '<span class="state-badge state-pending">&#9679; ' + t.state + '</span>';
+                    html += '<a class="ticket-row" href="https://otrs.alhambra-eidos.es/otrs/index.pl?Action=AgentTicketZoom;TicketID=' + t.id + '" target="_blank" rel="noopener" data-sev="' + sev + '">' +
+                        '<span class="ticket-id">#' + t.number + '</span>' +
+                        '<div style="flex:1;min-width:0"><div class="ticket-title-col">' + escHtml(t.title) + '</div>' +
+                        '<div class="ticket-customer">' + escHtml(t.customer) + '</div></div>' +
+                        stateBadge +
+                        '<span class="ticket-date">' + t.date + '</span>' +
+                        '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--text-muted)" stroke-width="2" style="flex-shrink:0;opacity:0.5;"><path d="M18 13v6a2 2 0 01-2 2H5a2 2 0 01-2-2V8a2 2 0 012-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>' +
+                        '</a>';
+                }
+                body.innerHTML = html;
+                countModalSeverities();
+            }
+            document.getElementById('modalOverlay').classList.add('open');
+            document.body.style.overflow = 'hidden';
+        }
+
+        function closeModal() {
+            document.getElementById('modalOverlay').classList.remove('open');
+            document.body.style.overflow = '';
+        }
+
+        document.addEventListener('keydown', function(e) {
+            if (e.key === 'Escape') closeModal();
+        });
+
+        function escHtml(s) {
+            var d = document.createElement('div');
+            d.textContent = s;
+            return d.innerHTML;
+        }
+
+        function getPrioSummary(tickets) {
+            var m = {};
+            for (var i = 0; i < tickets.length; i++) {
+                var p = tickets[i].priority || 'Sin prioridad';
+                m[p] = (m[p] || 0) + 1;
+            }
+            var html = '';
+            for (var k in m) {
+                html += '<span class="prio-badge">' + escHtml(k) + ' <span class="prio-count">' + m[k] + '</span></span>';
+            }
+            return html || '<span style="color:var(--text-muted);font-size:0.82rem">&ndash;</span>';
+        }
+
+        // Auto-refresh every 30s (only if modal is closed)
+        setTimeout(function() { if (!document.getElementById('modalOverlay').classList.contains('open')) location.reload(); }, 30000);
+
+        // ── Modal filter logic ──
+        var currentModalSeverity = 'all';
+
+        function getTicketSeverity(title) {
+            var t = title.toUpperCase();
+            if (/\bCRITICAL\b/.test(t)) return 'critical';
+            if (/\bHIGH\b/.test(t)) return 'high';
+            if (/\bMEDIUM\b/.test(t)) return 'medium';
+            if (/\bLOW\b/.test(t) || /\bINFO\b/.test(t) || /\bINFORMATIONAL\b/.test(t)) return 'low';
+            return 'other';
+        }
+
+        function countModalSeverities() {
+            var counts = {critical: 0, high: 0, medium: 0, low: 0};
+            var rows = document.querySelectorAll('#modalBody .ticket-row');
+            rows.forEach(function(r) {
+                var sev = r.getAttribute('data-sev') || 'other';
+                if (counts.hasOwnProperty(sev)) counts[sev]++;
+            });
+            var el;
+            el = document.getElementById('mCountCritical'); if (el) el.textContent = counts.critical;
+            el = document.getElementById('mCountHigh'); if (el) el.textContent = counts.high;
+            el = document.getElementById('mCountMedium'); if (el) el.textContent = counts.medium;
+            el = document.getElementById('mCountLow'); if (el) el.textContent = counts.low;
+        }
+
+        function setModalSeverity(btn) {
+            var filtersEl = document.getElementById('modalFilters');
+            filtersEl.querySelectorAll('[data-msev]').forEach(function(b) {
+                b.style.background = 'var(--bg)';
+                b.style.color = 'var(--text)';
+            });
+            btn.style.background = 'var(--primary)';
+            btn.style.color = '#fff';
+            currentModalSeverity = btn.dataset.msev;
+            applyModalFilter();
+        }
+
+        function applyModalFilter() {
+            var q = document.getElementById('modalFilterInput').value.toLowerCase().trim();
+            var rows = document.querySelectorAll('#modalBody .ticket-row');
+            var visible = 0, total = 0;
+            rows.forEach(function(r) {
+                total++;
+                var text = r.textContent.toLowerCase();
+                var matchText = !q || text.indexOf(q) !== -1;
+                var sev = r.getAttribute('data-sev') || 'other';
+                var matchSev = currentModalSeverity === 'all' || sev === currentModalSeverity;
+                var show = matchText && matchSev;
+                r.style.display = show ? '' : 'none';
+                if (show) visible++;
+            });
+            var info = document.getElementById('modalFilterCount');
+            if (q || currentModalSeverity !== 'all') {
+                info.textContent = visible + ' de ' + total;
+            } else {
+                info.textContent = '';
+            }
+        }
+
+        // ── Cargar métricas de resolución ──
+        (function() {
+            fetch('/api/resolution-metrics')
+                .then(function(r) { return r.json(); })
+                .then(function(data) {
+                    document.getElementById('resLoading').style.display = 'none';
+                    var statsEl = document.getElementById('resStats');
+                    var rowsEl = document.getElementById('resRows');
+                    statsEl.style.display = 'flex';
+                    rowsEl.style.display = 'block';
+
+                    statsEl.innerHTML =
+                        '<div class="resolution-stat"><div class="rs-value green">' + data.total_closed + '</div><div class="rs-label">Cerrados hoy</div></div>' +
+                        '<div class="resolution-stat"><div class="rs-value" style="color:#e65100">' + data.total_discarded + '</div><div class="rs-label">Descartados hoy</div></div>' +
+                        '<div class="resolution-stat"><div class="rs-value">' + data.total_treated + '</div><div class="rs-label">Total tratados</div></div>' +
+                        '<div class="resolution-stat"><div class="rs-value">' + (data.global_avg_resolution || '&ndash;') + '</div><div class="rs-label">Tiempo medio resol.</div></div>';
+
+                    var html = '';
+                    var analysts = data.analysts || {};
+                    var keys = Object.keys(analysts).sort(function(a, b) { return analysts[b].total_treated - analysts[a].total_treated; });
+                    for (var i = 0; i < keys.length; i++) {
+                        var a = keys[i];
+                        var m = analysts[a];
+                        var name = a.split('@')[0].replace(/\./g, ' ');
+                        name = name.replace(/\b\w/g, function(l) { return l.toUpperCase(); });
+
+                        // Badges de estado
+                        var badges = '';
+                        if (m.closed > 0) badges += '<span style="background:#e8f5e9;color:#2e7d32;padding:2px 8px;border-radius:4px;font-size:0.72rem;font-weight:600">' + m.closed + ' cerrados</span> ';
+                        if (m.discarded > 0) badges += '<span style="background:#fff3e0;color:#e65100;padding:2px 8px;border-radius:4px;font-size:0.72rem;font-weight:600">' + m.discarded + ' descartados</span> ';
+
+                        // Respuestas pendientes
+                        var replyInfo = '';
+                        if (m.pending_total > 0) {
+                            var pct = Math.round(m.pending_replied / m.pending_total * 100);
+                            var replyColor = pct >= 80 ? '#2e7d32' : (pct >= 50 ? '#f57f17' : '#c62828');
+                            replyInfo = '<span style="color:' + replyColor + ';font-size:0.75rem;font-weight:600">' +
+                                m.pending_replied + '/' + m.pending_total + ' contestados (' + pct + '%)</span>';
+                        } else {
+                            replyInfo = '<span style="color:var(--text-muted);font-size:0.75rem">Sin pendientes</span>';
+                        }
+
+                        html += '<div class="resolution-row">' +
+                            '<span class="res-name">' + name + '</span>' +
+                            '<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">' + badges + '</div>' +
+                            '<span class="res-avg">' + (m.avg_resolution ? m.avg_resolution : '&ndash;') + '</span>' +
+                            '<span style="margin-left:auto">' + replyInfo + '</span>' +
+                            '</div>';
+                    }
+                    rowsEl.innerHTML = html;
+                })
+                .catch(function() {
+                    document.getElementById('resLoading').textContent = 'Error cargando métricas';
+                });
+        })();
+    </script>
+</body>
+</html>

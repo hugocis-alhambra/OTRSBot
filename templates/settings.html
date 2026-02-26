@@ -1,0 +1,1526 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>OTRS BOT - Configuración</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="icon" href="{{ url_for('static', filename='logo.ico') }}" type="image/x-icon">
+    <style>
+        :root {
+            --primary: #5b6273;
+            --primary-dark: #474d5e;
+            --primary-light: #6e7487;
+            --accent: #bf8d07;
+            --accent-light: #d9a51a;
+            --accent-dark: #9a7206;
+            --bg: #f6f7f6;
+            --bg-card: #ffffff;
+            --bg-header: #5b6273;
+            --text: #2d2f36;
+            --text-light: #6b6e7a;
+            --text-muted: #9b9da6;
+            --border: #e2e3e5;
+            --border-light: #eeeff1;
+            --shadow: 0 1px 3px rgba(91,98,115,0.08), 0 4px 12px rgba(91,98,115,0.06);
+            --shadow-lg: 0 4px 20px rgba(91,98,115,0.12);
+            --radius: 10px;
+        }
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        body {
+            font-family: 'Inter', 'Segoe UI', sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            min-height: 100vh;
+        }
+
+        /* ── Header ── */
+        .header {
+            background: var(--bg-header);
+            padding: 0 32px;
+            height: 64px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            box-shadow: 0 2px 8px rgba(91,98,115,0.15);
+            position: sticky;
+            top: 0;
+            z-index: 100;
+        }
+        .header-left {
+            display: flex;
+            align-items: center;
+            gap: 14px;
+        }
+        .header-logo {
+            height: 36px;
+            border-radius: 6px;
+            background: #fff;
+            padding: 3px;
+        }
+        .header h1 {
+            font-size: 1.15rem;
+            font-weight: 600;
+            color: #fff;
+            letter-spacing: -0.3px;
+        }
+
+        /* ── Navbar ── */
+        .navbar {
+            background: var(--primary-dark);
+            padding: 0 32px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            position: sticky;
+            top: 64px;
+            z-index: 99;
+            box-shadow: 0 1px 4px rgba(0,0,0,0.1);
+        }
+        .nav-links { display: flex; align-items: center; gap: 0; }
+        .nav-mascot { height: 32px; margin-left: 12px; filter: drop-shadow(0 1px 2px rgba(0,0,0,0.3)); }
+        .nav-link {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            padding: 12px 22px;
+            color: rgba(255,255,255,0.65);
+            text-decoration: none;
+            font-size: 0.88rem;
+            font-weight: 500;
+            transition: all 0.2s;
+            border-bottom: 3px solid transparent;
+        }
+        .nav-link:hover {
+            color: #fff;
+            background: rgba(255,255,255,0.06);
+        }
+        .nav-link.active {
+            color: #fff;
+            border-bottom-color: var(--accent);
+            background: rgba(255,255,255,0.08);
+        }
+        .nav-link svg { opacity: 0.8; }
+        .nav-link.active svg { opacity: 1; }
+        .nav-badge {
+            background: var(--accent);
+            color: #fff;
+            font-size: 0.7rem;
+            font-weight: 700;
+            padding: 2px 8px;
+            border-radius: 10px;
+            margin-left: 4px;
+        }
+
+        .container { max-width: 900px; margin: 0 auto; padding: 24px 32px; }
+
+        /* ── Section cards ── */
+        .section-card {
+            background: var(--bg-card);
+            border: 1px solid var(--border);
+            border-radius: var(--radius);
+            box-shadow: var(--shadow);
+            margin-bottom: 24px;
+            overflow: hidden;
+        }
+        .section-header {
+            background: var(--primary);
+            padding: 16px 24px;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+        .section-header h2 {
+            color: #fff;
+            font-size: 1rem;
+            font-weight: 600;
+        }
+        .section-header svg { color: #fff; opacity: 0.8; }
+        .section-body { padding: 24px; }
+
+        /* ── Analyst list ── */
+        .analyst-list { list-style: none; }
+        .analyst-item {
+            display: flex;
+            align-items: center;
+            gap: 14px;
+            padding: 12px 16px;
+            border-bottom: 1px solid var(--border-light);
+            transition: background 0.12s;
+        }
+        .analyst-item:last-child { border-bottom: none; }
+        .analyst-item:hover { background: #f8f8f9; }
+        .analyst-avatar {
+            width: 38px; height: 38px;
+            border-radius: 50%;
+            background: var(--accent);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: #fff;
+            font-weight: 700;
+            font-size: 0.9rem;
+            text-transform: uppercase;
+            flex-shrink: 0;
+        }
+        .analyst-details { flex: 1; }
+        .analyst-name {
+            font-weight: 600;
+            font-size: 0.92rem;
+            color: var(--text);
+        }
+        .analyst-email {
+            font-size: 0.8rem;
+            color: var(--text-muted);
+        }
+        .btn-remove {
+            background: none;
+            border: 1px solid #e0e0e0;
+            color: var(--text-muted);
+            width: 34px; height: 34px;
+            border-radius: 8px;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            transition: all 0.2s;
+            flex-shrink: 0;
+        }
+        .btn-remove:hover {
+            background: #fce4ec;
+            border-color: #ef9a9a;
+            color: #c62828;
+        }
+
+        /* ── Add form ── */
+        .add-form {
+            display: flex;
+            gap: 10px;
+            padding: 16px;
+            border-top: 1px solid var(--border-light);
+            background: var(--bg);
+            border-radius: 0 0 var(--radius) var(--radius);
+        }
+        .add-form input {
+            flex: 1;
+            padding: 10px 14px;
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            font-size: 0.9rem;
+            font-family: inherit;
+            background: var(--bg-card);
+            color: var(--text);
+            transition: border-color 0.2s;
+        }
+        .add-form input:focus {
+            outline: none;
+            border-color: var(--accent);
+            box-shadow: 0 0 0 3px rgba(191,141,7,0.12);
+        }
+        .btn {
+            padding: 10px 20px;
+            border: none;
+            border-radius: 8px;
+            font-size: 0.88rem;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.2s;
+            font-family: inherit;
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+        }
+        .btn-primary {
+            background: var(--accent);
+            color: #fff;
+            box-shadow: 0 2px 6px rgba(191,141,7,0.25);
+        }
+        .btn-primary:hover { background: var(--accent-light); transform: translateY(-1px); }
+        .btn-primary:disabled { background: #ccc; color: #999; cursor: not-allowed; box-shadow: none; transform: none; }
+
+        /* ── Info fields ── */
+        .info-row {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            padding: 10px 0;
+            border-bottom: 1px solid var(--border-light);
+        }
+        .info-row:last-child { border-bottom: none; }
+        .info-label {
+            font-size: 0.82rem;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            color: var(--text-muted);
+            font-weight: 600;
+            min-width: 120px;
+        }
+        .info-value {
+            font-size: 0.9rem;
+            color: var(--text);
+            word-break: break-all;
+            font-family: 'Consolas', 'Monaco', monospace;
+            background: var(--bg);
+            padding: 6px 12px;
+            border-radius: 6px;
+            border: 1px solid var(--border-light);
+            flex: 1;
+        }
+
+        /* ── Toast ── */
+        .toast {
+            position: fixed;
+            bottom: 24px;
+            right: 24px;
+            padding: 14px 24px;
+            border-radius: 10px;
+            font-size: 0.88rem;
+            font-weight: 500;
+            color: #fff;
+            box-shadow: var(--shadow-lg);
+            z-index: 2000;
+            opacity: 0;
+            transform: translateY(12px);
+            transition: all 0.3s;
+            pointer-events: none;
+        }
+        .toast.visible { opacity: 1; transform: translateY(0); pointer-events: auto; }
+        .toast.success { background: #388e3c; }
+        .toast.error { background: #c62828; }
+
+        .empty-msg {
+            text-align: center;
+            padding: 32px 20px;
+            color: var(--text-muted);
+            font-size: 0.92rem;
+        }
+
+        /* ── Status badges ── */
+        .status-badge {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            padding: 4px 12px;
+            border-radius: 20px;
+            font-size: 0.76rem;
+            font-weight: 600;
+        }
+        .status-ok { background: #e8f5e9; color: #2e7d32; }
+        .status-warn { background: #fff3e0; color: #e65100; }
+        .status-error { background: #fbe9e7; color: #c62828; }
+        .status-dot {
+            width: 7px; height: 7px;
+            border-radius: 50%;
+            display: inline-block;
+        }
+        .status-ok .status-dot { background: #4caf50; }
+        .status-warn .status-dot { background: #ff9800; }
+        .status-error .status-dot { background: #e53935; }
+        .status-checking {
+            background: #f5f5f5; color: #757575;
+            animation: pulse-check 1.2s infinite;
+        }
+        .status-checking .status-dot { background: #bdbdbd; }
+        @keyframes pulse-check {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.5; }
+        }
+        .health-latency { font-size: 0.7rem; opacity: 0.7; margin-left: 4px; }
+        .health-error-detail { font-size: 0.72rem; color: #c62828; margin-top: 2px; word-break: break-all; }
+        .btn-health-check {
+            background: none; border: 1px solid #90a4ae; color: #546e7a;
+            padding: 4px 12px; border-radius: 6px; font-size: 0.78rem;
+            cursor: pointer; transition: all 0.2s;
+        }
+        .btn-health-check:hover { background: #eceff1; border-color: #546e7a; }
+
+        /* ── Config form ── */
+        .config-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 16px;
+        }
+        .config-field {
+            display: flex;
+            flex-direction: column;
+            gap: 5px;
+        }
+        .config-field.full { grid-column: 1 / -1; }
+        .config-label {
+            font-size: 0.78rem;
+            text-transform: uppercase;
+            letter-spacing: 0.4px;
+            color: var(--text-muted);
+            font-weight: 600;
+        }
+        .config-desc {
+            font-size: 0.75rem;
+            color: var(--text-light);
+            margin-top: -2px;
+        }
+        .config-input {
+            padding: 9px 14px;
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            font-size: 0.9rem;
+            font-family: inherit;
+            background: var(--bg-card);
+            color: var(--text);
+            transition: border-color 0.2s;
+            width: 100%;
+        }
+        .config-input:focus {
+            outline: none;
+            border-color: var(--accent);
+            box-shadow: 0 0 0 3px rgba(191,141,7,0.12);
+        }
+        .config-actions {
+            grid-column: 1 / -1;
+            display: flex;
+            justify-content: flex-end;
+            gap: 10px;
+            padding-top: 8px;
+            border-top: 1px solid var(--border-light);
+        }
+        .btn-secondary {
+            background: var(--bg);
+            color: var(--text-light);
+            border: 1px solid var(--border);
+        }
+        .btn-secondary:hover { border-color: var(--primary); color: var(--text); }
+        .config-saved {
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+            font-size: 0.82rem;
+            color: #2e7d32;
+            font-weight: 600;
+            opacity: 0;
+            transition: opacity 0.3s;
+        }
+        .config-saved.show { opacity: 1; }
+
+        /* ── Holidays ── */
+        .holiday-list { list-style: none; }
+        .holiday-item {
+            display: flex;
+            align-items: center;
+            gap: 14px;
+            padding: 10px 16px;
+            border-bottom: 1px solid var(--border-light);
+            transition: background 0.12s;
+        }
+        .holiday-item:last-child { border-bottom: none; }
+        .holiday-item:hover { background: #f8f8f9; }
+        .holiday-icon {
+            width: 36px; height: 36px;
+            border-radius: 50%;
+            background: #e3f2fd;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: #1565c0;
+            font-size: 1rem;
+            flex-shrink: 0;
+        }
+        .holiday-details { flex: 1; }
+        .holiday-date {
+            font-weight: 600;
+            font-size: 0.9rem;
+            color: var(--text);
+        }
+        .holiday-label {
+            font-size: 0.8rem;
+            color: var(--text-muted);
+        }
+        .holiday-past { opacity: 0.5; }
+        .holiday-add {
+            display: flex;
+            gap: 10px;
+            padding: 16px;
+            border-top: 1px solid var(--border-light);
+            background: var(--bg);
+            border-radius: 0 0 var(--radius) var(--radius);
+            flex-wrap: wrap;
+        }
+        .holiday-add input {
+            padding: 10px 14px;
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            font-size: 0.9rem;
+            font-family: inherit;
+            background: var(--bg-card);
+            color: var(--text);
+            transition: border-color 0.2s;
+        }
+        .holiday-add input:focus {
+            outline: none;
+            border-color: var(--accent);
+            box-shadow: 0 0 0 3px rgba(191,141,7,0.12);
+        }
+
+        /* ── Vacations ── */
+        .vac-analyst-group {
+            margin-bottom: 6px;
+        }
+        .vac-analyst-header {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            padding: 10px 16px;
+            background: var(--bg);
+            font-weight: 600;
+            font-size: 0.88rem;
+            color: var(--text);
+            border-bottom: 1px solid var(--border-light);
+        }
+        .vac-analyst-header .vac-avatar {
+            width: 30px; height: 30px;
+            border-radius: 50%;
+            background: var(--primary);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: #fff;
+            font-weight: 700;
+            font-size: 0.75rem;
+            text-transform: uppercase;
+            flex-shrink: 0;
+        }
+        .vac-item {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            padding: 8px 16px 8px 56px;
+            border-bottom: 1px solid var(--border-light);
+            font-size: 0.85rem;
+            transition: background 0.12s;
+        }
+        .vac-item:hover { background: #f8f8f9; }
+        .vac-item.vac-past { opacity: 0.45; }
+        .vac-dates {
+            font-weight: 600;
+            color: var(--text);
+            min-width: 190px;
+        }
+        .vac-label {
+            flex: 1;
+            color: var(--text-muted);
+            font-size: 0.82rem;
+        }
+        .vac-badge {
+            font-size: 0.7rem;
+            font-weight: 700;
+            padding: 2px 8px;
+            border-radius: 10px;
+        }
+        .vac-badge-active { background: #e8f5e9; color: #2e7d32; }
+        .vac-badge-future { background: #e3f2fd; color: #1565c0; }
+        .vac-add {
+            display: flex;
+            gap: 10px;
+            padding: 16px;
+            border-top: 1px solid var(--border-light);
+            background: var(--bg);
+            border-radius: 0 0 var(--radius) var(--radius);
+            flex-wrap: wrap;
+            align-items: flex-end;
+        }
+        .vac-add-field {
+            display: flex;
+            flex-direction: column;
+            gap: 4px;
+        }
+        .vac-add-field label {
+            font-size: 0.72rem;
+            text-transform: uppercase;
+            letter-spacing: 0.4px;
+            color: var(--text-muted);
+            font-weight: 600;
+        }
+        .vac-add-field input, .vac-add-field select {
+            padding: 9px 12px;
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            font-size: 0.88rem;
+            font-family: inherit;
+            background: var(--bg-card);
+            color: var(--text);
+        }
+        .vac-add-field input:focus, .vac-add-field select:focus {
+            outline: none;
+            border-color: var(--accent);
+            box-shadow: 0 0 0 3px rgba(191,141,7,0.12);
+        }
+    </style>
+</head>
+<body>
+    <!-- Header -->
+    <div class="header">
+        <div class="header-left">
+            <img src="{{ url_for('static', filename='logo.png') }}" alt="Logo" class="header-logo">
+            <h1>OTRS BOT &mdash; Asignador de Tickets</h1>
+        </div>
+    </div>
+
+    <!-- Navbar -->
+    <nav class="navbar">
+        <div class="nav-links">
+            <a href="/" class="nav-link">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/></svg>
+                Asignar Tickets
+            </a>
+            <a href="/analysts" class="nav-link">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+                Panel Analistas
+            </a>
+            <a href="/historico" class="nav-link">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/></svg>
+                Hist&oacute;rico
+            </a>
+            <a href="/settings" class="nav-link active">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+                Configuraci&oacute;n
+            </a>
+        </div>
+        <img src="{{ url_for('static', filename='logo.ico') }}" alt="" class="nav-mascot">
+    </nav>
+
+    <div class="container">
+        <!-- ── Analistas N1 ── -->
+        <div class="section-card">
+            <div class="section-header">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+                <h2>Analistas N1 ({{ analysts|length }})</h2>
+            </div>
+            <div class="section-body" style="padding:0;">
+                <ul class="analyst-list" id="analystList">
+                    {% for a in analysts %}
+                    <li class="analyst-item" data-email="{{ a }}">
+                        <div class="analyst-avatar">{{ a.split('.')[0][0] }}{{ a.split('.')[1][0] if '.' in a.split('@')[0] else '' }}</div>
+                        <div class="analyst-details">
+                            <div class="analyst-name">{{ a.split('@')[0] | replace('.', ' ') | title }}</div>
+                            <div class="analyst-email">{{ a }}</div>
+                        </div>
+                        <button class="btn-remove" onclick="removeAnalyst('{{ a }}')" title="Eliminar analista">
+                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                        </button>
+                    </li>
+                    {% endfor %}
+                </ul>
+                {% if not analysts %}
+                <div class="empty-msg">No hay analistas configurados</div>
+                {% endif %}
+                <div class="add-form">
+                    <input type="email" id="newAnalystEmail" placeholder="email@dominio.com"
+                           onkeydown="if(event.key==='Enter'){event.preventDefault();addAnalyst();}">
+                    <button class="btn btn-primary" onclick="addAnalyst()">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+                        A&ntilde;adir
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <!-- ── Analistas N2 ── -->
+        <div class="section-card">
+            <div class="section-header">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+                <h2>Analistas N2 ({{ analysts_n2|length }})</h2>
+            </div>
+            <div class="section-body" style="padding:0;">
+                <ul class="analyst-list" id="analystListN2">
+                    {% for a in analysts_n2 %}
+                    <li class="analyst-item" data-email="{{ a }}" data-tier="n2">
+                        <div class="analyst-avatar" style="background:#3498db;">{{ a.split('.')[0][0] }}{{ a.split('.')[1][0] if '.' in a.split('@')[0] else '' }}</div>
+                        <div class="analyst-details">
+                            <div class="analyst-name">{{ a.split('@')[0] | replace('.', ' ') | title }}</div>
+                            <div class="analyst-email">{{ a }}</div>
+                        </div>
+                        <button class="btn-remove" onclick="removeAnalystTier('{{ a }}','n2')" title="Eliminar analista">
+                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                        </button>
+                    </li>
+                    {% endfor %}
+                </ul>
+                {% if not analysts_n2 %}
+                <div class="empty-msg">No hay analistas N2 configurados</div>
+                {% endif %}
+                <div class="add-form">
+                    <input type="email" id="newAnalystEmailN2" placeholder="email@dominio.com"
+                           onkeydown="if(event.key==='Enter'){event.preventDefault();addAnalystTier('n2');}">
+                    <button class="btn btn-primary" onclick="addAnalystTier('n2')">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+                        A&ntilde;adir
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <!-- ── Analistas N3 ── -->
+        <div class="section-card">
+            <div class="section-header">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+                <h2>Analistas N3 ({{ analysts_n3|length }})</h2>
+            </div>
+            <div class="section-body" style="padding:0;">
+                <ul class="analyst-list" id="analystListN3">
+                    {% for a in analysts_n3 %}
+                    <li class="analyst-item" data-email="{{ a }}" data-tier="n3">
+                        <div class="analyst-avatar" style="background:#9b59b6;">{{ a.split('.')[0][0] }}{{ a.split('.')[1][0] if '.' in a.split('@')[0] else '' }}</div>
+                        <div class="analyst-details">
+                            <div class="analyst-name">{{ a.split('@')[0] | replace('.', ' ') | title }}</div>
+                            <div class="analyst-email">{{ a }}</div>
+                        </div>
+                        <button class="btn-remove" onclick="removeAnalystTier('{{ a }}','n3')" title="Eliminar analista">
+                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                        </button>
+                    </li>
+                    {% endfor %}
+                </ul>
+                {% if not analysts_n3 %}
+                <div class="empty-msg">No hay analistas N3 configurados</div>
+                {% endif %}
+                <div class="add-form">
+                    <input type="email" id="newAnalystEmailN3" placeholder="email@dominio.com"
+                           onkeydown="if(event.key==='Enter'){event.preventDefault();addAnalystTier('n3');}">
+                    <button class="btn btn-primary" onclick="addAnalystTier('n3')">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+                        A&ntilde;adir
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <!-- ── Analistas N4 ── -->
+        <div class="section-card">
+            <div class="section-header">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+                <h2>Analistas N4 ({{ analysts_n4|length }})</h2>
+            </div>
+            <div class="section-body" style="padding:0;">
+                <ul class="analyst-list" id="analystListN4">
+                    {% for a in analysts_n4 %}
+                    <li class="analyst-item" data-email="{{ a }}" data-tier="n4">
+                        <div class="analyst-avatar" style="background:#e67e22;">{{ a.split('.')[0][0] }}{{ a.split('.')[1][0] if '.' in a.split('@')[0] else '' }}</div>
+                        <div class="analyst-details">
+                            <div class="analyst-name">{{ a.split('@')[0] | replace('.', ' ') | title }}</div>
+                            <div class="analyst-email">{{ a }}</div>
+                        </div>
+                        <button class="btn-remove" onclick="removeAnalystTier('{{ a }}','n4')" title="Eliminar analista">
+                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                        </button>
+                    </li>
+                    {% endfor %}
+                </ul>
+                {% if not analysts_n4 %}
+                <div class="empty-msg">No hay analistas N4 configurados</div>
+                {% endif %}
+                <div class="add-form">
+                    <input type="email" id="newAnalystEmailN4" placeholder="email@dominio.com"
+                           onkeydown="if(event.key==='Enter'){event.preventDefault();addAnalystTier('n4');}">
+                    <button class="btn btn-primary" onclick="addAnalystTier('n4')">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+                        A&ntilde;adir
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <!-- ── Conexión API ── -->
+        <div class="section-card">
+            <div class="section-header" style="display:flex; align-items:center; justify-content:space-between;">
+                <div style="display:flex; align-items:center; gap:8px;">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
+                    <h2>Conexi&oacute;n API OTRS</h2>
+                </div>
+                <button class="btn-health-check" onclick="runHealthCheck()" id="btnHealthCheck">
+                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" style="vertical-align:-1px;margin-right:4px;"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+                    Comprobar
+                </button>
+            </div>
+            <div class="section-body">
+                <div class="info-row">
+                    <span class="info-label">Estado</span>
+                    <span class="status-badge status-checking" id="hc-status"><span class="status-dot"></span> Comprobando&hellip;</span>
+                </div>
+                <div class="info-row" id="hc-latency-row" style="display:none;">
+                    <span class="info-label">Latencia</span>
+                    <span class="info-value" id="hc-latency"></span>
+                </div>
+                <div id="hc-error-row" style="display:none;">
+                    <div class="health-error-detail" id="hc-error"></div>
+                </div>
+            </div>
+        </div>
+
+        <!-- ── Planificación semanal (Excel) ── -->
+        <div class="section-card">
+            <div class="section-header">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/><line x1="12" y1="14" x2="12" y2="18"/><line x1="8" y1="14" x2="8" y2="18"/><line x1="16" y1="14" x2="16" y2="18"/></svg>
+                <h2>Planificaci&oacute;n semanal</h2>
+            </div>
+            <div class="section-body">
+                <p style="font-size:0.82rem;color:var(--text-light);margin-bottom:12px;">
+                    Lee el Excel de turnos para reducir tickets a analistas ocupados con Checklist (08–09) o Alert Monitoring (08–14 / 14–fin).
+                    Los analistas de alertas no recibir&aacute;n tickets CRITICAL/HIGH durante su turno.
+                </p>
+                <details style="margin-bottom:16px;font-size:0.8rem;color:var(--text-light);background:var(--bg-secondary);border-radius:8px;padding:2px 12px;">
+                    <summary style="cursor:pointer;padding:8px 0;font-weight:600;color:var(--text);"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:-3px;"><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/></svg> Pasos para actualizar la planificaci&oacute;n</summary>
+                    <ol style="margin:8px 0 12px 8px;padding-left:16px;line-height:1.7;">
+                        <li>Abre el archivo Excel en SharePoint o local y modifica la semana ISO (<b>ISO Week</b>) al n&uacute;mero de semana deseado.</li>
+                        <li>Descarga / guarda el <code>.xlsx</code> en la carpeta <code>planner/</code> del bot (sobreescribe el mismo archivo).</li>
+                        <li>El bot detecta autom&aacute;ticamente el cambio (por fecha de modificaci&oacute;n) y recarga la planificaci&oacute;n en &lt;60s.</li>
+                        <li><i>Opcional:</i> pulsa <b>Recargar</b> para forzar la recarga inmediata y verificar los datos.</li>
+                    </ol>
+                </details>
+                <!-- Ruta Excel -->
+                <div style="display:flex;gap:8px;align-items:flex-end;margin-bottom:8px;">
+                    <div style="flex:1;">
+                        <label class="config-label">Ruta del archivo Excel (plantilla)</label>
+                        <input type="text" class="config-input" id="schedExcelPath"
+                               value="{{ schedule_path }}"
+                               placeholder="\\servidor\carpeta\Planning_W{week}_{year}.xlsx">
+                    </div>
+                    <button class="btn btn-primary" onclick="saveSchedule()" style="height:40px;">Guardar</button>
+                    <button class="btn btn-secondary" onclick="reloadSchedule()" style="height:40px;">Recargar</button>
+                </div>
+                <div id="schedResolvedPath" style="font-size:0.78rem;color:var(--text-muted);margin-bottom:12px;"></div>
+                <!-- Penalización -->
+                <div style="display:flex;gap:16px;align-items:flex-end;margin-bottom:16px;">
+                    <div>
+                        <label class="config-label">Penalizaci&oacute;n busy</label>
+                        <input type="number" class="config-input" id="schedPenalty"
+                               value="{{ schedule_penalty }}" min="0" max="20" style="width:80px;">
+                    </div>
+                    <span class="config-desc" style="padding-bottom:8px;">
+                        Tickets virtuales a&ntilde;adidos al recuento del analista ocupado (0=sin efecto, 3=default)
+                    </span>
+                </div>
+                <!-- Estado -->
+                <div id="schedStatus" style="margin-bottom:16px;"></div>
+                <!-- Tabla de la semana -->
+                <div id="schedTable"></div>
+                <!-- Name mapping -->
+                <div id="schedNameMap" style="margin-top:16px;"></div>
+            </div>
+        </div>
+
+        <!-- ── Parámetros de auto-asignación ── -->
+        <div class="section-card">
+            <div class="section-header">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+                <h2>Par&aacute;metros de auto-asignaci&oacute;n</h2>
+            </div>
+            <div class="section-body">
+                <div class="config-grid">
+                    <div class="config-field">
+                        <label class="config-label">Horario inicio (L&ndash;V)</label>
+                        <input type="time" class="config-input" id="cfgWorkStart" value="{{ config.work_start }}">
+                    </div>
+                    <div class="config-field">
+                        <label class="config-label">Horario fin (L&ndash;J)</label>
+                        <input type="time" class="config-input" id="cfgWorkEnd" value="{{ config.work_end }}">
+                    </div>
+                    <div class="config-field">
+                        <label class="config-label">Horario fin (Viernes)</label>
+                        <input type="time" class="config-input" id="cfgWorkEndFri" value="{{ config.work_end_fri }}">
+                    </div>
+                    <div class="config-field">
+                        <label class="config-label">Intervalo de ciclo (seg)</label>
+                        <input type="number" class="config-input" id="cfgInterval" value="{{ config.auto_check_interval }}" min="10" max="300">
+                        <span class="config-desc">Cada cu&aacute;ntos segundos revisa tickets nuevos (10&ndash;300)</span>
+                    </div>
+                    <div class="config-field">
+                        <label class="config-label">Cap de carga (pendientes)</label>
+                        <input type="number" class="config-input" id="cfgMaxCap" value="{{ config.max_load_cap }}" min="1" max="100">
+                        <span class="config-desc">M&aacute;ximo de tickets pending simult&aacute;neos &mdash; se prioriza no darle m&aacute;s (1&ndash;100)</span>
+                    </div>
+                    <div class="config-field">
+                        <label class="config-label">Cuota diaria por analista</label>
+                        <input type="number" class="config-input" id="cfgMaxDaily" value="{{ config.max_daily_cap }}" min="5" max="200">
+                        <span class="config-desc">Tickets/d&iacute;a antes de priorizar a otros analistas (5&ndash;200)</span>
+                    </div>
+                    <div class="config-field">
+                        <label class="config-label">Horas para ticket estancado</label>
+                        <input type="number" class="config-input" id="cfgStaleHours" value="{{ config.stale_hours }}" min="1" max="48" step="0.5">
+                        <span class="config-desc">Horas sin resolver para alertar (1&ndash;48)</span>
+                    </div>
+                    <div class="config-field">
+                        <label class="config-label">Tickets por p&aacute;gina</label>
+                        <input type="number" class="config-input" id="cfgPerPage" value="{{ config.per_page }}" min="10" max="500" step="10">
+                        <span class="config-desc">N&uacute;mero por defecto en la tabla principal (10&ndash;500)</span>
+                    </div>
+                    <div class="config-actions">
+                        <span class="config-saved" id="configSaved">&#10003; Guardado</span>
+                        <button class="btn btn-secondary" type="button" onclick="resetConfig()">Restaurar valores</button>
+                        <button class="btn btn-primary" type="button" onclick="saveConfig()">
+                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M19 21H5a2 2 0 01-2-2V5a2 2 0 012-2h11l5 5v11a2 2 0 01-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg>
+                            Guardar
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- ── Días festivos ── -->
+        <div class="section-card">
+            <div class="section-header">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+                <h2>D&iacute;as festivos</h2>
+            </div>
+            <div class="section-body" style="padding:0;">
+                <p style="padding:16px 16px 8px;font-size:0.82rem;color:var(--text-light);">
+                    Los d&iacute;as festivos se tratan como fines de semana: la auto-asignaci&oacute;n no funcionar&aacute; y el mensaje de bloqueo saltar&aacute; al siguiente d&iacute;a laborable.
+                </p>
+                <ul class="holiday-list" id="holidayList">
+                    {% for h in holidays %}
+                    {% if h is mapping %}
+                    <li class="holiday-item{% if h.date < now_date %} holiday-past{% endif %}" data-date="{{ h.date }}">
+                        <div class="holiday-icon"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg></div>
+                        <div class="holiday-details">
+                            <div class="holiday-date">{{ h.date }}</div>
+                            <div class="holiday-label">{{ h.label if h.label else 'Festivo' }}</div>
+                        </div>
+                        <button class="btn-remove" onclick="removeHoliday('{{ h.date }}')" title="Eliminar festivo">
+                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                        </button>
+                    </li>
+                    {% else %}
+                    <li class="holiday-item" data-date="{{ h }}">
+                        <div class="holiday-icon"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg></div>
+                        <div class="holiday-details">
+                            <div class="holiday-date">{{ h }}</div>
+                            <div class="holiday-label">Festivo</div>
+                        </div>
+                        <button class="btn-remove" onclick="removeHoliday('{{ h }}')" title="Eliminar festivo">
+                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                        </button>
+                    </li>
+                    {% endif %}
+                    {% endfor %}
+                </ul>
+                {% if not holidays %}
+                <div class="empty-msg" id="holidayEmpty">No hay d&iacute;as festivos configurados</div>
+                {% endif %}
+                <div class="holiday-add">
+                    <input type="date" id="newHolidayDate" style="flex:0 0 180px;">
+                    <input type="text" id="newHolidayLabel" placeholder="Descripci&oacute;n (opcional)" style="flex:1;min-width:160px;"
+                           onkeydown="if(event.key==='Enter'){event.preventDefault();addHoliday();}">
+                    <button class="btn btn-primary" onclick="addHoliday()">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+                        A&ntilde;adir festivo
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <!-- ── Vacaciones de analistas ── -->
+        <div class="section-card">
+            <div class="section-header">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><line x1="17" y1="8" x2="23" y2="8"/></svg>
+                <h2>Vacaciones de analistas</h2>
+            </div>
+            <div class="section-body" style="padding:0;">
+                <p style="padding:16px 16px 8px;font-size:0.82rem;color:var(--text-light);">
+                    Los analistas de vacaciones no recibir&aacute;n tickets durante el periodo configurado. Si todos est&aacute;n de vacaciones, la auto-asignaci&oacute;n lo indicar&aacute; en el log.
+                </p>
+                <div id="vacationsList">
+                    {% set has_any_vacation = [] %}
+                    {% set all_analysts_vac = analysts + analysts_n2 + analysts_n3 + analysts_n4 %}
+                    {% for analyst in all_analysts_vac %}
+                    {% set vacs = vacations.get(analyst, []) %}
+                    {% if vacs %}
+                    {% if has_any_vacation.append(1) %}{% endif %}
+                    <div class="vac-analyst-group">
+                        <div class="vac-analyst-header">
+                            <div class="vac-avatar">{{ analyst.split('.')[0][0] }}{{ analyst.split('.')[1][0] if '.' in analyst.split('@')[0] else '' }}</div>
+                            {{ analyst.split('@')[0] | replace('.', ' ') | title }}
+                            <span style="color:var(--text-muted);font-weight:400;font-size:0.8rem;">({{ vacs|length }})</span>
+                        </div>
+                        {% for v in vacs %}
+                        <div class="vac-item{% if v.end < now_date %} vac-past{% endif %}" data-email="{{ analyst }}" data-start="{{ v.start }}">
+                            <span class="vac-dates">{{ v.start }} &rarr; {{ v.end }}</span>
+                            <span class="vac-label">{{ v.label if v.label else '' }}</span>
+                            {% if v.start <= now_date and v.end >= now_date %}
+                            <span class="vac-badge vac-badge-active">ACTIVO</span>
+                            {% elif v.start > now_date %}
+                            <span class="vac-badge vac-badge-future">FUTURO</span>
+                            {% endif %}
+                            <button class="btn-remove" onclick="removeVacation('{{ analyst }}', '{{ v.start }}')" title="Eliminar vacaciones">
+                                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                            </button>
+                        </div>
+                        {% endfor %}
+                    </div>
+                    {% endif %}
+                    {% endfor %}
+                    {% if not has_any_vacation %}
+                    <div class="empty-msg" id="vacEmpty">No hay vacaciones configuradas</div>
+                    {% endif %}
+                </div>
+                <div class="vac-add">
+                    <div class="vac-add-field">
+                        <label>Analista</label>
+                        <select id="vacAnalyst" style="min-width:180px;">
+                            <optgroup label="N1">
+                            {% for a in analysts %}
+                            <option value="{{ a }}">{{ a.split('@')[0] | replace('.', ' ') | title }}</option>
+                            {% endfor %}
+                            </optgroup>
+                            {% if analysts_n2 %}
+                            <optgroup label="N2">
+                            {% for a in analysts_n2 %}
+                            <option value="{{ a }}">{{ a.split('@')[0] | replace('.', ' ') | title }}</option>
+                            {% endfor %}
+                            </optgroup>
+                            {% endif %}
+                            {% if analysts_n3 %}
+                            <optgroup label="N3">
+                            {% for a in analysts_n3 %}
+                            <option value="{{ a }}">{{ a.split('@')[0] | replace('.', ' ') | title }}</option>
+                            {% endfor %}
+                            </optgroup>
+                            {% endif %}
+                            {% if analysts_n4 %}
+                            <optgroup label="N4">
+                            {% for a in analysts_n4 %}
+                            <option value="{{ a }}">{{ a.split('@')[0] | replace('.', ' ') | title }}</option>
+                            {% endfor %}
+                            </optgroup>
+                            {% endif %}
+                        </select>
+                    </div>
+                    <div class="vac-add-field">
+                        <label>Desde</label>
+                        <input type="date" id="vacStart">
+                    </div>
+                    <div class="vac-add-field">
+                        <label>Hasta</label>
+                        <input type="date" id="vacEnd">
+                    </div>
+                    <div class="vac-add-field" style="flex:1;min-width:120px;">
+                        <label>Motivo (opcional)</label>
+                        <input type="text" id="vacLabel" placeholder="Ej: Semana Santa"
+                               onkeydown="if(event.key==='Enter'){event.preventDefault();addVacation();}">
+                    </div>
+                    <button class="btn btn-primary" onclick="addVacation()" style="align-self:flex-end;">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+                        A&ntilde;adir
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Toast -->
+    <div class="toast" id="toast"></div>
+
+    <script>
+        function showToast(msg, type) {
+            var t = document.getElementById('toast');
+            t.textContent = msg;
+            t.className = 'toast ' + type + ' visible';
+            setTimeout(function() { t.className = 'toast'; }, 3000);
+        }
+
+        /* ── Health Check API ── */
+        function runHealthCheck() {
+            var btn = document.getElementById('btnHealthCheck');
+            var badge = document.getElementById('hc-status');
+            var latRow = document.getElementById('hc-latency-row');
+            var latVal = document.getElementById('hc-latency');
+            var errRow = document.getElementById('hc-error-row');
+            var errVal = document.getElementById('hc-error');
+            btn.disabled = true;
+            btn.textContent = 'Comprobando…';
+            badge.className = 'status-badge status-checking';
+            badge.innerHTML = '<span class="status-dot"></span> Comprobando\u2026';
+            latRow.style.display = 'none';
+            errRow.style.display = 'none';
+            fetch('/api/health-check')
+                .then(function(r) { return r.json(); })
+                .then(function(data) {
+                    if (data.ok) {
+                        var cls = data.ms > 3000 ? 'status-warn' : 'status-ok';
+                        var txt = data.ms > 3000 ? 'Lento' : 'Operativo';
+                        badge.className = 'status-badge ' + cls;
+                        badge.innerHTML = '<span class="status-dot"></span> ' + txt;
+                        latRow.style.display = '';
+                        latVal.textContent = data.ms + ' ms';
+                    } else {
+                        badge.className = 'status-badge status-error';
+                        badge.innerHTML = '<span class="status-dot"></span> No operativo';
+                        errRow.style.display = '';
+                        errVal.textContent = data.error || 'Error desconocido';
+                        if (data.ms) { latRow.style.display = ''; latVal.textContent = data.ms + ' ms'; }
+                    }
+                })
+                .catch(function() {
+                    badge.className = 'status-badge status-error';
+                    badge.innerHTML = '<span class="status-dot"></span> Error de red';
+                })
+                .finally(function() {
+                    btn.disabled = false;
+                    btn.innerHTML = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" style="vertical-align:-1px;margin-right:4px;"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>Comprobar';
+                });
+        }
+        runHealthCheck();
+
+        function addAnalyst() {
+            var input = document.getElementById('newAnalystEmail');
+            var email = input.value.trim().toLowerCase();
+            if (!email || email.indexOf('@') === -1) {
+                showToast('Introduce un email válido', 'error');
+                return;
+            }
+            fetch('/api/settings/analysts', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({email: email, tier: 'n1'})
+            })
+            .then(function(r) { return r.json().then(function(d) { return {status: r.status, data: d}; }); })
+            .then(function(res) {
+                if (res.status === 200) {
+                    showToast('Analista añadido: ' + email, 'success');
+                    input.value = '';
+                    setTimeout(function() { location.reload(); }, 800);
+                } else {
+                    showToast(res.data.error || 'Error', 'error');
+                }
+            })
+            .catch(function() { showToast('Error de conexión', 'error'); });
+        }
+
+        function removeAnalyst(email) {
+            if (!confirm('¿Eliminar a ' + email + ' de la lista de analistas?')) return;
+            fetch('/api/settings/analysts', {
+                method: 'DELETE',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({email: email, tier: 'n1'})
+            })
+            .then(function(r) { return r.json().then(function(d) { return {status: r.status, data: d}; }); })
+            .then(function(res) {
+                if (res.status === 200) {
+                    showToast('Analista eliminado', 'success');
+                    var item = document.querySelector('[data-email="' + email + '"]');
+                    if (item) item.remove();
+                } else {
+                    showToast(res.data.error || 'Error', 'error');
+                }
+            })
+            .catch(function() { showToast('Error de conexión', 'error'); });
+        }
+
+        function addAnalystTier(tier) {
+            var input = document.getElementById('newAnalystEmail' + tier.toUpperCase());
+            var email = input.value.trim().toLowerCase();
+            if (!email || email.indexOf('@') === -1) {
+                showToast('Introduce un email válido', 'error');
+                return;
+            }
+            fetch('/api/settings/analysts', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({email: email, tier: tier})
+            })
+            .then(function(r) { return r.json().then(function(d) { return {status: r.status, data: d}; }); })
+            .then(function(res) {
+                if (res.status === 200) {
+                    showToast('Analista ' + tier.toUpperCase() + ' añadido: ' + email, 'success');
+                    input.value = '';
+                    setTimeout(function() { location.reload(); }, 800);
+                } else {
+                    showToast(res.data.error || 'Error', 'error');
+                }
+            })
+            .catch(function() { showToast('Error de conexión', 'error'); });
+        }
+
+        function removeAnalystTier(email, tier) {
+            if (!confirm('¿Eliminar a ' + email + ' de analistas ' + tier.toUpperCase() + '?')) return;
+            fetch('/api/settings/analysts', {
+                method: 'DELETE',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({email: email, tier: tier})
+            })
+            .then(function(r) { return r.json().then(function(d) { return {status: r.status, data: d}; }); })
+            .then(function(res) {
+                if (res.status === 200) {
+                    showToast('Analista eliminado', 'success');
+                    var item = document.querySelector('[data-email="' + email + '"][data-tier="' + tier + '"]');
+                    if (item) item.remove();
+                } else {
+                    showToast(res.data.error || 'Error', 'error');
+                }
+            })
+            .catch(function() { showToast('Error de conexión', 'error'); });
+        }
+
+        // ── Config management ──
+        var configDefaults = {
+            work_start: '08:00', work_end: '17:30', work_end_fri: '14:00',
+            auto_check_interval: 30, max_load_cap: 15, max_daily_cap: 35, stale_hours: 4, per_page: 150
+        };
+
+        function saveConfig() {
+            var payload = {
+                work_start: document.getElementById('cfgWorkStart').value,
+                work_end: document.getElementById('cfgWorkEnd').value,
+                work_end_fri: document.getElementById('cfgWorkEndFri').value,
+                auto_check_interval: parseInt(document.getElementById('cfgInterval').value, 10),
+                max_load_cap: parseInt(document.getElementById('cfgMaxCap').value, 10),
+                max_daily_cap: parseInt(document.getElementById('cfgMaxDaily').value, 10),
+                stale_hours: parseFloat(document.getElementById('cfgStaleHours').value),
+                per_page: parseInt(document.getElementById('cfgPerPage').value, 10)
+            };
+            fetch('/api/settings/config', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify(payload)
+            })
+            .then(function(r) { return r.json().then(function(d) { return {status: r.status, data: d}; }); })
+            .then(function(res) {
+                if (res.status === 200) {
+                    showToast('Configuración guardada', 'success');
+                    var badge = document.getElementById('configSaved');
+                    badge.classList.add('show');
+                    setTimeout(function() { badge.classList.remove('show'); }, 2500);
+                } else {
+                    showToast(res.data.error || 'Error al guardar', 'error');
+                }
+            })
+            .catch(function() { showToast('Error de conexión', 'error'); });
+        }
+
+        function resetConfig() {
+            if (!confirm('¿Restaurar todos los parámetros a sus valores por defecto?')) return;
+            document.getElementById('cfgWorkStart').value = configDefaults.work_start;
+            document.getElementById('cfgWorkEnd').value = configDefaults.work_end;
+            document.getElementById('cfgWorkEndFri').value = configDefaults.work_end_fri;
+            document.getElementById('cfgInterval').value = configDefaults.auto_check_interval;
+            document.getElementById('cfgMaxCap').value = configDefaults.max_load_cap;
+            document.getElementById('cfgMaxDaily').value = configDefaults.max_daily_cap;
+            document.getElementById('cfgStaleHours').value = configDefaults.stale_hours;
+            document.getElementById('cfgPerPage').value = configDefaults.per_page;
+            saveConfig();
+        }
+
+        // ── Holidays management ──
+        function addHoliday() {
+            var dateInput = document.getElementById('newHolidayDate');
+            var labelInput = document.getElementById('newHolidayLabel');
+            var date = dateInput.value;
+            var label = labelInput.value.trim();
+            if (!date) {
+                showToast('Selecciona una fecha', 'error');
+                return;
+            }
+            fetch('/api/settings/holidays', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({date: date, label: label})
+            })
+            .then(function(r) { return r.json().then(function(d) { return {status: r.status, data: d}; }); })
+            .then(function(res) {
+                if (res.status === 200) {
+                    showToast('Festivo añadido: ' + date, 'success');
+                    dateInput.value = '';
+                    labelInput.value = '';
+                    setTimeout(function() { location.reload(); }, 800);
+                } else {
+                    showToast(res.data.error || 'Error', 'error');
+                }
+            })
+            .catch(function() { showToast('Error de conexión', 'error'); });
+        }
+
+        function removeHoliday(date) {
+            if (!confirm('¿Eliminar el festivo ' + date + '?')) return;
+            fetch('/api/settings/holidays', {
+                method: 'DELETE',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({date: date})
+            })
+            .then(function(r) { return r.json().then(function(d) { return {status: r.status, data: d}; }); })
+            .then(function(res) {
+                if (res.status === 200) {
+                    showToast('Festivo eliminado', 'success');
+                    var item = document.querySelector('[data-date="' + date + '"]');
+                    if (item) item.remove();
+                    var list = document.getElementById('holidayList');
+                    if (list && list.children.length === 0) {
+                        var empty = document.getElementById('holidayEmpty');
+                        if (!empty) {
+                            var div = document.createElement('div');
+                            div.className = 'empty-msg';
+                            div.id = 'holidayEmpty';
+                            div.textContent = 'No hay días festivos configurados';
+                            list.parentNode.insertBefore(div, list.nextSibling);
+                        }
+                    }
+                } else {
+                    showToast(res.data.error || 'Error', 'error');
+                }
+            })
+            .catch(function() { showToast('Error de conexión', 'error'); });
+        }
+
+        // ── Vacations management ──
+        function addVacation() {
+            var email = document.getElementById('vacAnalyst').value;
+            var start = document.getElementById('vacStart').value;
+            var end = document.getElementById('vacEnd').value;
+            var label = document.getElementById('vacLabel').value.trim();
+            if (!start || !end) {
+                showToast('Selecciona fecha de inicio y fin', 'error');
+                return;
+            }
+            if (end < start) {
+                showToast('La fecha fin no puede ser anterior al inicio', 'error');
+                return;
+            }
+            fetch('/api/settings/vacations', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({email: email, start: start, end: end, label: label})
+            })
+            .then(function(r) { return r.json().then(function(d) { return {status: r.status, data: d}; }); })
+            .then(function(res) {
+                if (res.status === 200) {
+                    showToast('Vacaciones añadidas', 'success');
+                    document.getElementById('vacStart').value = '';
+                    document.getElementById('vacEnd').value = '';
+                    document.getElementById('vacLabel').value = '';
+                    setTimeout(function() { location.reload(); }, 800);
+                } else {
+                    showToast(res.data.error || 'Error', 'error');
+                }
+            })
+            .catch(function() { showToast('Error de conexión', 'error'); });
+        }
+
+        function removeVacation(email, start) {
+            if (!confirm('¿Eliminar vacaciones de ' + email.split('@')[0] + ' desde ' + start + '?')) return;
+            fetch('/api/settings/vacations', {
+                method: 'DELETE',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({email: email, start: start})
+            })
+            .then(function(r) { return r.json().then(function(d) { return {status: r.status, data: d}; }); })
+            .then(function(res) {
+                if (res.status === 200) {
+                    showToast('Vacaciones eliminadas', 'success');
+                    var item = document.querySelector('[data-email="' + email + '"][data-start="' + start + '"]');
+                    if (item) item.remove();
+                } else {
+                    showToast(res.data.error || 'Error', 'error');
+                }
+            })
+            .catch(function() { showToast('Error de conexión', 'error'); });
+        }
+
+        // ── Schedule (Planificación) management ──
+        function saveSchedule() {
+            var path = document.getElementById('schedExcelPath').value.trim();
+            var penalty = parseInt(document.getElementById('schedPenalty').value, 10);
+            // Save path
+            fetch('/api/settings/schedule', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({excel_path: path})
+            })
+            .then(function(r) { return r.json(); })
+            .then(function(data) {
+                if (data.ok) {
+                    showToast('Ruta de Excel guardada', 'success');
+                    loadScheduleInfo();
+                } else {
+                    showToast(data.error || 'Error al guardar', 'error');
+                }
+            })
+            .catch(function() { showToast('Error de conexión', 'error'); });
+            // Save penalty via config endpoint
+            if (!isNaN(penalty)) {
+                fetch('/api/settings/config', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({schedule_busy_penalty: penalty})
+                });
+            }
+        }
+
+        function reloadSchedule() {
+            // Force reload by saving same path
+            var path = document.getElementById('schedExcelPath').value.trim();
+            fetch('/api/settings/schedule', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({excel_path: path})
+            })
+            .then(function(r) { return r.json(); })
+            .then(function() {
+                showToast('Planificación recargada', 'success');
+                loadScheduleInfo();
+            })
+            .catch(function() { showToast('Error de conexión', 'error'); });
+        }
+
+        function loadScheduleInfo() {
+            fetch('/api/schedule')
+            .then(function(r) { return r.json(); })
+            .then(function(data) {
+                var statusEl = document.getElementById('schedStatus');
+                var tableEl = document.getElementById('schedTable');
+                var mapEl = document.getElementById('schedNameMap');
+                var resolvedEl = document.getElementById('schedResolvedPath');
+
+                // Show resolved path if template differs
+                if (data.resolved_path && data.resolved_path !== data.excel_path) {
+                    resolvedEl.innerHTML = '→ <strong>' + data.resolved_path + '</strong>';
+                } else {
+                    resolvedEl.innerHTML = '';
+                }
+
+                if (!data.has_openpyxl) {
+                    statusEl.innerHTML = '<span class="status-badge status-error"><span class="status-dot"></span> openpyxl no instalado</span>';
+                    tableEl.innerHTML = '';
+                    mapEl.innerHTML = '';
+                    return;
+                }
+                if (!data.excel_path) {
+                    statusEl.innerHTML = '<span class="status-badge status-warn"><span class="status-dot"></span> No configurado</span>';
+                    tableEl.innerHTML = '';
+                    mapEl.innerHTML = '';
+                    return;
+                }
+
+                var sched = data.schedule;
+                if (!sched || sched.error) {
+                    statusEl.innerHTML = '<span class="status-badge status-error"><span class="status-dot"></span> ' + (sched ? sched.error : 'Sin datos') + '</span>';
+                    tableEl.innerHTML = '';
+                    mapEl.innerHTML = '';
+                    return;
+                }
+
+                statusEl.innerHTML = '<span class="status-badge status-ok"><span class="status-dot"></span> Semana ' + sched.week + ' / ' + sched.year + '</span>';
+
+                // Build schedule table
+                var days = sched.days || {};
+                var sorted = Object.keys(days).sort();
+                if (sorted.length === 0) {
+                    tableEl.innerHTML = '<p style="color:var(--text-muted);font-size:0.85rem;">No se encontraron días en el Excel</p>';
+                } else {
+                    var dayLabels = ['Lun','Mar','Mié','Jue','Vie','Sáb','Dom'];
+                    var html = '<table style="width:100%;border-collapse:collapse;font-size:0.82rem;">';
+                    html += '<thead><tr style="background:var(--bg);"><th style="padding:8px;text-align:left;border-bottom:1px solid var(--border);">Día</th>';
+                    html += '<th style="padding:8px;border-bottom:1px solid var(--border);"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#e65100" stroke-width="2.5" style="vertical-align:-2px;"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 01-2 2H5a2 2 0 01-2-2V5a2 2 0 012-2h11"/></svg> Checklist</th>';
+                    html += '<th style="padding:8px;border-bottom:1px solid var(--border);"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#c62828" stroke-width="2.5" style="vertical-align:-2px;"><path d="M18 8A6 6 0 006 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 01-3.46 0"/></svg> Alertas AM</th>';
+                    html += '<th style="padding:8px;border-bottom:1px solid var(--border);"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#c62828" stroke-width="2.5" style="vertical-align:-2px;"><path d="M18 8A6 6 0 006 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 01-3.46 0"/></svg> Alertas PM</th>';
+                    html += '<th style="padding:8px;border-bottom:1px solid var(--border);"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" stroke-width="2.5" style="vertical-align:-2px;"><path d="M15 5v2"/><path d="M9 5v2"/><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M4 10h16"/><path d="M9 14h1"/><path d="M14 14h1"/></svg> OTRS</th></tr></thead><tbody>';
+                    var today = new Date().toISOString().slice(0, 10);
+                    sorted.forEach(function(d) {
+                        var dd = days[d];
+                        var dow = new Date(d + 'T12:00:00').getDay();
+                        var label = dayLabels[(dow + 6) % 7] + ' ' + d.slice(8);
+                        var isToday = d === today;
+                        var bg = isToday ? 'background:rgba(191,141,7,0.08);font-weight:600;' : '';
+                        html += '<tr style="' + bg + '">';
+                        html += '<td style="padding:6px 8px;border-bottom:1px solid var(--border-light);">' + label + (isToday ? ' ★' : '') + '</td>';
+                        html += '<td style="padding:6px 8px;border-bottom:1px solid var(--border-light);text-align:center;">' + _shortName(dd.checklist) + '</td>';
+                        html += '<td style="padding:6px 8px;border-bottom:1px solid var(--border-light);text-align:center;">' + _shortName(dd.alert_am) + '</td>';
+                        html += '<td style="padding:6px 8px;border-bottom:1px solid var(--border-light);text-align:center;">' + _shortName(dd.alert_pm) + '</td>';
+                        html += '<td style="padding:6px 8px;border-bottom:1px solid var(--border-light);text-align:center;">' + _shortName(dd.otrs) + '</td>';
+                        html += '</tr>';
+                    });
+                    html += '</tbody></table>';
+                    tableEl.innerHTML = html;
+                }
+
+                // Busy now
+                if (data.busy_now && Object.keys(data.busy_now).length) {
+                    var busyHtml = '<div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap;">';
+                    for (var email in data.busy_now) {
+                        var role = data.busy_now[email];
+                        var roleTxt = role === 'checklist' ? '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#e65100" stroke-width="2.5" style="vertical-align:-2px;"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 01-2 2H5a2 2 0 01-2-2V5a2 2 0 012-2h11"/></svg> Checklist' : '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#c62828" stroke-width="2.5" style="vertical-align:-2px;"><path d="M18 8A6 6 0 006 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 01-3.46 0"/></svg> Alertas';
+                        var name = email.split('@')[0].replace('.', ' ');
+                        busyHtml += '<span class="status-badge status-warn">' + name + ' → ' + roleTxt + '</span>';
+                    }
+                    busyHtml += '</div>';
+                    statusEl.innerHTML += busyHtml;
+                }
+
+                // Name mapping
+                var nm = data.name_map || {};
+                var names = Object.keys(nm);
+                if (names.length) {
+                    var mHtml = '<p class="config-label" style="margin-bottom:8px;">Mapeo nombre → email</p>';
+                    mHtml += '<div style="display:flex;flex-direction:column;gap:4px;">';
+                    names.forEach(function(n) {
+                        var em = nm[n];
+                        mHtml += '<div style="display:flex;gap:8px;align-items:center;font-size:0.82rem;">';
+                        mHtml += '<span style="min-width:200px;color:var(--text);">' + n + '</span>';
+                        mHtml += '<span style="color:var(--text-muted);">→</span>';
+                        mHtml += '<span style="color:' + (em ? 'var(--text)' : '#c62828') + ';">' + (em || 'sin mapear') + '</span>';
+                        mHtml += '</div>';
+                    });
+                    mHtml += '</div>';
+                    mHtml += '<button class="btn btn-secondary" onclick="autoDetectNames()" style="margin-top:10px;font-size:0.8rem;">Auto-detectar nombres</button>';
+                    mapEl.innerHTML = mHtml;
+                } else {
+                    mapEl.innerHTML = '<button class="btn btn-secondary" onclick="autoDetectNames()" style="font-size:0.8rem;">Auto-detectar nombres desde Excel</button>';
+                }
+            })
+            .catch(function() {
+                document.getElementById('schedStatus').innerHTML = '<span class="status-badge status-error"><span class="status-dot"></span> Error cargando</span>';
+            });
+        }
+
+        function _shortName(val) {
+            if (!val) return '<span style="color:var(--text-muted);">—</span>';
+            // If it's an email, show local part
+            if (val.indexOf('@') !== -1) return val.split('@')[0].replace('.', ' ');
+            // Otherwise split on space and show first+last
+            var parts = val.split(' ');
+            if (parts.length >= 2) return parts[0] + ' ' + parts[parts.length - 1];
+            return val;
+        }
+
+        function autoDetectNames() {
+            fetch('/api/schedule/detect-names', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'}
+            })
+            .then(function(r) { return r.json(); })
+            .then(function(data) {
+                if (data.error) {
+                    showToast(data.error, 'error');
+                    return;
+                }
+                var mapping = data.mapping || {};
+                // Save the mapping
+                fetch('/api/settings/schedule', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({name_map: mapping})
+                })
+                .then(function() {
+                    showToast('Nombres auto-detectados y guardados', 'success');
+                    // Force schedule reload
+                    return fetch('/api/settings/schedule', {
+                        method: 'POST',
+                        headers: {'Content-Type': 'application/json'},
+                        body: JSON.stringify({excel_path: document.getElementById('schedExcelPath').value.trim()})
+                    });
+                })
+                .then(function() { loadScheduleInfo(); });
+            })
+            .catch(function() { showToast('Error de conexión', 'error'); });
+        }
+
+        // Load schedule info on page load
+        loadScheduleInfo();
+    </script>
+</body>
+</html>

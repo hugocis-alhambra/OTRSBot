@@ -1,0 +1,34 @@
+Sesión auto-asignación
+Inicio: 25/02/2026 08:47:10
+Fin:    25/02/2026 09:16:25
+============================================================
+
+[08:47:10] Auto-asignación ACTIVADA
+[08:57:09] Ciclo: 1 tickets → 1 grupo(s) | Hoy: luis.albarran=0(0✓), luis.ramos=0(0✓), juanramon.gonzalez=0(0✓), hugo.cisneros=0(0✓) | Pendientes: luis.albarran=10, luis.ramos=11, juanramon.gonzalez=9, hugo.cisneros=0
+[08:57:09] 📋 Roles activos: luis.ramos=CK, luis.albarran=AM
+[08:57:09] ⚠ luis.ramos tiene 2 ticket(s) estancado(s) (>4h sin resolver)
+[08:57:09] ⚠ Pendientes altos (≥5): luis.albarran, luis.ramos, juanramon.gonzalez
+[08:57:10] [CRITICAL] 1 ticket(s) (9606) → hugo.cisneros (hoy: 1, pendientes: 1) | Nº: 2026022599000351
+[08:57:18] Email error (hugo.cisneros@oneseq.es): (535, b'5.7.139 Authentication unsuccessful, the federated STS URL does not support HTTPS. [MA3P292CA0007.ESPP292.PROD.OUTLOOK.COM 2026-02-25T07:57:19.517Z 08DE7432F66E6F33]')
+[08:57:18] Ciclo completado: 1 ticket(s) asignados
+[08:59:19] Ciclo: 1 tickets → 1 grupo(s) | Hoy: luis.albarran=0(0✓), luis.ramos=0(0✓), juanramon.gonzalez=0(0✓), hugo.cisneros=1(0✓) | Pendientes: luis.albarran=10, luis.ramos=11, juanramon.gonzalez=9, hugo.cisneros=1
+[08:59:19] 📋 Roles activos: luis.ramos=CK, luis.albarran=AM
+[08:59:19] ⚠ luis.ramos tiene 2 ticket(s) estancado(s) (>4h sin resolver)
+[08:59:19] ⚠ Pendientes altos (≥5): luis.albarran, luis.ramos, juanramon.gonzalez
+[08:59:20] [MEDIUM] 1 ticket(s) (15394) → juanramon.gonzalez (hoy: 1, pendientes: 10) | Nº: 2026022599000369
+[08:59:20] Ciclo completado: 1 ticket(s) asignados
+[09:01:21] Ciclo: 1 tickets → 1 grupo(s) | Hoy: luis.albarran=0(0✓), luis.ramos=0(0✓), juanramon.gonzalez=1(0✓), hugo.cisneros=1(0✓) | Pendientes: luis.albarran=10, luis.ramos=11, juanramon.gonzalez=10, hugo.cisneros=1
+[09:01:21] 📋 Roles activos: luis.albarran=AM
+[09:01:21] ⚠ luis.ramos tiene 2 ticket(s) estancado(s) (>4h sin resolver)
+[09:01:21] ⚠ Pendientes altos (≥5): luis.albarran, luis.ramos, juanramon.gonzalez
+[09:01:21] [HIGH] 1 ticket(s) (9591) → luis.ramos (hoy: 1, pendientes: 12) | Nº: 2026022599000378
+[09:01:40] Email error (luis.ramos@oneseq.es): (535, b'5.7.139 Authentication unsuccessful, the federated STS URL does not support HTTPS. [MA3P292CA0059.ESPP292.PROD.OUTLOOK.COM 2026-02-25T08:01:56.780Z 08DE74253F18428B]')
+[09:01:40] Ciclo completado: 1 ticket(s) asignados
+[09:09:13] Ciclo: 1 tickets → 1 grupo(s) | Hoy: luis.albarran=0(0✓), luis.ramos=1(0✓), juanramon.gonzalez=1(0✓), hugo.cisneros=1(0✓) | Pendientes: luis.albarran=10, luis.ramos=12, juanramon.gonzalez=10, hugo.cisneros=1
+[09:09:13] 📋 Roles activos: luis.albarran=AM
+[09:09:13] ⚠ luis.ramos tiene 2 ticket(s) estancado(s) (>4h sin resolver)
+[09:09:13] ⚠ Pendientes altos (≥5): luis.albarran, luis.ramos, juanramon.gonzalez
+[09:09:14] [HIGH] 1 ticket(s) (15394) → hugo.cisneros (hoy: 2, pendientes: 2) | Nº: 2026022599000412
+[09:09:21] Email error (hugo.cisneros@oneseq.es): (535, b'5.7.139 Authentication unsuccessful, the federated STS URL does not support HTTPS. [MA3P292CA0067.ESPP292.PROD.OUTLOOK.COM 2026-02-25T08:09:24.992Z 08DE73EDDD58A947]')
+[09:09:21] Ciclo completado: 1 ticket(s) asignados
+[09:16:25] Auto-asignación DESACTIVADA

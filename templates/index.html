@@ -1,0 +1,1157 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>OTRS BOT - Asignador de Tickets</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="icon" href="{{ url_for('static', filename='logo.ico') }}" type="image/x-icon">
+    <style>
+        :root {
+            --primary: #5b6273;
+            --primary-dark: #474d5e;
+            --primary-light: #6e7487;
+            --accent: #bf8d07;
+            --accent-light: #d9a51a;
+            --accent-dark: #9a7206;
+            --bg: #f6f7f6;
+            --bg-card: #ffffff;
+            --bg-header: #5b6273;
+            --text: #2d2f36;
+            --text-light: #6b6e7a;
+            --text-muted: #9b9da6;
+            --border: #e2e3e5;
+            --border-light: #eeeff1;
+            --shadow: 0 1px 3px rgba(91,98,115,0.08), 0 4px 12px rgba(91,98,115,0.06);
+            --shadow-lg: 0 4px 20px rgba(91,98,115,0.12);
+            --radius: 10px;
+        }
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        body {
+            font-family: 'Inter', 'Segoe UI', sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            min-height: 100vh;
+        }
+
+        /* ── Header ── */
+        .header {
+            background: var(--bg-header);
+            padding: 0 32px;
+            height: 64px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            box-shadow: 0 2px 8px rgba(91,98,115,0.15);
+            position: sticky;
+            top: 0;
+            z-index: 100;
+        }
+        .header-left {
+            display: flex;
+            align-items: center;
+            gap: 14px;
+        }
+        .header-logo {
+            height: 36px;
+            border-radius: 6px;
+            background: #fff;
+            padding: 3px;
+        }
+        .header h1 {
+            font-size: 1.15rem;
+            font-weight: 600;
+            color: #fff;
+            letter-spacing: -0.3px;
+        }
+        .header-right {
+            display: flex;
+            align-items: center;
+            gap: 14px;
+        }
+
+        /* ── Navbar ── */
+        .navbar {
+            background: var(--primary-dark);
+            padding: 0 32px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            position: sticky;
+            top: 64px;
+            z-index: 99;
+            box-shadow: 0 1px 4px rgba(0,0,0,0.1);
+        }
+        .nav-links { display: flex; align-items: center; gap: 0; }
+        .nav-mascot { height: 32px; margin-left: 12px; filter: drop-shadow(0 1px 2px rgba(0,0,0,0.3)); }
+        .nav-link {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            padding: 12px 22px;
+            color: rgba(255,255,255,0.65);
+            text-decoration: none;
+            font-size: 0.88rem;
+            font-weight: 500;
+            transition: all 0.2s;
+            border-bottom: 3px solid transparent;
+        }
+        .nav-link:hover {
+            color: #fff;
+            background: rgba(255,255,255,0.06);
+        }
+        .nav-link.active {
+            color: #fff;
+            border-bottom-color: var(--accent);
+            background: rgba(255,255,255,0.08);
+        }
+        .nav-link svg { opacity: 0.8; }
+        .nav-link.active svg { opacity: 1; }
+        .nav-badge {
+            background: var(--accent);
+            color: #fff;
+            font-size: 0.7rem;
+            font-weight: 700;
+            padding: 2px 8px;
+            border-radius: 10px;
+            margin-left: 4px;
+        }
+        .header-right {
+            display: flex;
+            align-items: center;
+            gap: 14px;
+        }
+        .badge {
+            background: rgba(255,255,255,0.15);
+            color: #fff;
+            padding: 5px 14px;
+            border-radius: 20px;
+            font-size: 0.8rem;
+            font-weight: 500;
+            backdrop-filter: blur(4px);
+        }
+        .badge-count {
+            background: var(--accent);
+            color: #fff;
+            padding: 5px 12px;
+            border-radius: 20px;
+            font-size: 0.8rem;
+            font-weight: 700;
+        }
+
+        /* ── Auto-assign indicator ── */
+        .auto-status {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            padding: 5px 14px;
+            border-radius: 20px;
+            font-size: 0.8rem;
+            font-weight: 600;
+            cursor: pointer;
+            border: none;
+            transition: all 0.2s;
+        }
+        .auto-status.active {
+            background: rgba(76,175,80,0.2);
+            color: #b9f6ca;
+        }
+        .auto-status.inactive {
+            background: rgba(255,255,255,0.1);
+            color: rgba(255,255,255,0.6);
+        }
+        .auto-dot {
+            width: 8px; height: 8px;
+            border-radius: 50%;
+            display: inline-block;
+        }
+        .auto-status.active .auto-dot { background: #4caf50; animation: pulse 2s infinite; }
+        .auto-status.inactive .auto-dot { background: #78909c; }
+        @keyframes pulse {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.4; }
+        }
+
+        .container { max-width: 1440px; margin: 0 auto; padding: 24px 32px; }
+
+        /* ── Stats bar ── */
+        .stats-bar {
+            display: flex;
+            gap: 16px;
+            margin-bottom: 20px;
+        }
+        .stat-card {
+            background: var(--bg-card);
+            border: 1px solid var(--border);
+            border-radius: var(--radius);
+            padding: 16px 22px;
+            flex: 1;
+            box-shadow: var(--shadow);
+        }
+        .stat-card .stat-label {
+            font-size: 0.75rem;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            color: var(--text-muted);
+            font-weight: 600;
+            margin-bottom: 4px;
+        }
+        .stat-card .stat-value {
+            font-size: 1.6rem;
+            font-weight: 700;
+            color: var(--primary);
+        }
+        .stat-card .stat-value.accent { color: var(--accent); }
+
+        /* ── Toolbar ── */
+        .toolbar {
+            background: var(--bg-card);
+            border: 1px solid var(--border);
+            border-radius: var(--radius);
+            padding: 14px 20px;
+            margin-bottom: 16px;
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            flex-wrap: wrap;
+            box-shadow: var(--shadow);
+        }
+        .toolbar label {
+            font-weight: 600;
+            color: var(--primary);
+            font-size: 0.9rem;
+        }
+        .toolbar select, .toolbar input[type="number"] {
+            background: var(--bg);
+            color: var(--text);
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            padding: 9px 14px;
+            font-size: 0.9rem;
+            font-family: inherit;
+            transition: border-color 0.2s;
+        }
+        .toolbar select { min-width: 280px; }
+        .toolbar select:focus, .toolbar input:focus {
+            outline: none;
+            border-color: var(--accent);
+            box-shadow: 0 0 0 3px rgba(191,141,7,0.12);
+        }
+
+        .btn {
+            padding: 9px 22px;
+            border: none;
+            border-radius: 8px;
+            font-size: 0.88rem;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.2s;
+            font-family: inherit;
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+        }
+        .btn-primary {
+            background: var(--accent);
+            color: #fff;
+            box-shadow: 0 2px 6px rgba(191,141,7,0.25);
+        }
+        .btn-primary:hover { background: var(--accent-light); transform: translateY(-1px); }
+        .btn-primary:active { transform: translateY(0); }
+        .btn-primary:disabled {
+            background: #ccc;
+            color: #999;
+            cursor: not-allowed;
+            box-shadow: none;
+            transform: none;
+        }
+        .btn-secondary {
+            background: var(--bg);
+            color: var(--primary);
+            border: 1px solid var(--border);
+        }
+        .btn-secondary:hover { background: #e8e9eb; }
+        .btn-ghost {
+            background: transparent;
+            color: var(--text-light);
+            padding: 9px 14px;
+        }
+        .btn-ghost:hover { background: var(--bg); }
+
+        .selected-count {
+            color: var(--accent);
+            font-weight: 700;
+            font-size: 0.9rem;
+            margin-left: auto;
+        }
+
+        /* ── Tabla ── */
+        .table-wrapper {
+            background: var(--bg-card);
+            border: 1px solid var(--border);
+            border-radius: var(--radius);
+            overflow: hidden;
+            box-shadow: var(--shadow);
+        }
+        table {
+            width: 100%;
+            border-collapse: collapse;
+        }
+        thead th {
+            background: var(--primary);
+            color: #fff;
+            padding: 11px 14px;
+            text-align: left;
+            font-size: 0.78rem;
+            text-transform: uppercase;
+            letter-spacing: 0.6px;
+            font-weight: 600;
+            position: sticky;
+            top: 0;
+            white-space: nowrap;
+            z-index: 10;
+        }
+        thead th:first-child { border-radius: 0; padding-left: 18px; }
+        thead th.sortable {
+            cursor: pointer;
+            user-select: none;
+            position: relative;
+            padding-right: 22px;
+        }
+        thead th.sortable:hover { background: var(--primary-dark); }
+        thead th .sort-arrow {
+            position: absolute;
+            right: 6px;
+            top: 50%;
+            transform: translateY(-50%);
+            font-size: 0.65rem;
+            opacity: 0.35;
+        }
+        thead th.sort-asc .sort-arrow,
+        thead th.sort-desc .sort-arrow { opacity: 1; }
+        tbody tr {
+            border-bottom: 1px solid var(--border-light);
+            transition: background 0.12s;
+        }
+        tbody tr:last-child { border-bottom: none; }
+        tbody tr:hover { background: #f0f1f2; }
+        tbody tr.selected { background: #fdf6e3; }
+        tbody td {
+            padding: 11px 14px;
+            font-size: 0.88rem;
+            white-space: nowrap;
+            color: var(--text);
+        }
+        tbody td:first-child { padding-left: 18px; }
+        tbody td.title-cell {
+            white-space: normal;
+            max-width: 380px;
+            word-wrap: break-word;
+            font-weight: 500;
+        }
+        .state-badge {
+            display: inline-flex;
+            align-items: center;
+            gap: 5px;
+            padding: 4px 12px;
+            border-radius: 20px;
+            font-size: 0.76rem;
+            font-weight: 600;
+            text-transform: uppercase;
+            letter-spacing: 0.3px;
+        }
+        .state-new {
+            background: #fce4ec;
+            color: #c62828;
+        }
+        .type-incident {
+            color: var(--accent-dark);
+            font-weight: 600;
+        }
+        .owner-cell { color: var(--text-light); font-size: 0.84rem; }
+
+        /* Checkbox modern */
+        input[type="checkbox"] {
+            width: 17px; height: 17px;
+            accent-color: var(--accent);
+            cursor: pointer;
+            border-radius: 4px;
+        }
+
+        .empty-msg {
+            text-align: center;
+            padding: 64px 20px;
+            color: var(--text-muted);
+            font-size: 1rem;
+        }
+        .empty-msg .icon { font-size: 2.5rem; margin-bottom: 10px; opacity: 0.5; }
+
+        .error-box {
+            background: #fce4ec;
+            color: #b71c1c;
+            padding: 14px 20px;
+            border-radius: var(--radius);
+            margin-bottom: 16px;
+            border: 1px solid #f8bbd0;
+            font-size: 0.9rem;
+        }
+
+        /* ── Paginación (sticky bottom) ── */
+        .pagination-bar {
+            position: sticky;
+            bottom: 0;
+            z-index: 50;
+            background: var(--bg-card);
+            border-top: 1px solid var(--border);
+            box-shadow: 0 -2px 8px rgba(91,98,115,0.08);
+            padding: 10px 20px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 16px;
+        }
+        .pagination {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 4px;
+        }
+        .page-btn {
+            min-width: 36px;
+            height: 36px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            border: 1px solid var(--border);
+            background: var(--bg-card);
+            color: var(--text);
+            border-radius: 8px;
+            font-size: 0.85rem;
+            font-weight: 500;
+            cursor: pointer;
+            transition: all 0.15s;
+            font-family: inherit;
+        }
+        .page-btn:hover { background: var(--bg); border-color: var(--primary); }
+        .page-btn.active {
+            background: var(--primary);
+            color: #fff;
+            border-color: var(--primary);
+        }
+        .page-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+        .page-info {
+            color: var(--text-muted);
+            font-size: 0.82rem;
+            margin: 0 12px;
+        }
+        .per-page-selector {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            font-size: 0.82rem;
+            color: var(--text-light);
+        }
+        .per-page-selector select {
+            background: var(--bg);
+            color: var(--text);
+            border: 1px solid var(--border);
+            border-radius: 6px;
+            padding: 5px 10px;
+            font-size: 0.82rem;
+            font-family: inherit;
+            cursor: pointer;
+        }
+        .per-page-selector select:focus {
+            outline: none;
+            border-color: var(--accent);
+        }
+
+        /* ── Severity filter buttons ── */
+        .btn-sev {
+            padding: 5px 12px;
+            border: 1px solid var(--border);
+            border-radius: 20px;
+            font-size: 0.78rem;
+            font-weight: 600;
+            cursor: pointer;
+            background: var(--bg);
+            color: var(--text-light);
+            transition: all 0.15s;
+            font-family: inherit;
+            display: inline-flex;
+            align-items: center;
+            gap: 5px;
+        }
+        .btn-sev:hover { border-color: var(--primary); }
+        .btn-sev.active { background: var(--primary); color: #fff; border-color: var(--primary); }
+        .btn-sev-crit.active { background: #4a148c; border-color: #4a148c; }
+        .btn-sev-high.active { background: #c62828; border-color: #c62828; }
+        .btn-sev-med.active { background: #e65100; border-color: #e65100; }
+        .btn-sev-low.active { background: #2e7d32; border-color: #2e7d32; }
+        .sev-count {
+            background: rgba(0,0,0,0.12);
+            padding: 1px 6px;
+            border-radius: 8px;
+            font-size: 0.7rem;
+        }
+        .btn-sev.active .sev-count { background: rgba(255,255,255,0.25); }
+
+        /* ── Modal ── */
+        .modal-overlay {
+            display: none;
+            position: fixed;
+            top: 0; left: 0;
+            width: 100%; height: 100%;
+            background: rgba(45,47,54,0.5);
+            backdrop-filter: blur(4px);
+            z-index: 1000;
+            justify-content: center;
+            align-items: center;
+        }
+        .modal-overlay.active { display: flex; }
+        .modal {
+            background: var(--bg-card);
+            border-radius: 14px;
+            padding: 32px;
+            min-width: 420px;
+            max-width: 500px;
+            box-shadow: var(--shadow-lg);
+            animation: modalIn 0.2s ease-out;
+        }
+        @keyframes modalIn {
+            from { opacity: 0; transform: scale(0.95) translateY(8px); }
+            to   { opacity: 1; transform: scale(1) translateY(0); }
+        }
+        .modal h2 {
+            color: var(--primary);
+            margin-bottom: 16px;
+            font-size: 1.15rem;
+            font-weight: 700;
+        }
+        .modal p {
+            margin-bottom: 10px;
+            line-height: 1.7;
+            color: var(--text-light);
+            font-size: 0.92rem;
+        }
+        .modal .highlight { color: var(--accent); font-weight: 700; }
+        .modal-actions {
+            display: flex;
+            gap: 10px;
+            justify-content: flex-end;
+            margin-top: 22px;
+        }
+
+        /* ── Auto-assign panel ── */
+        .auto-panel {
+            background: var(--bg-card);
+            border: 1px solid var(--border);
+            border-radius: var(--radius);
+            padding: 18px 22px;
+            margin-bottom: 16px;
+            box-shadow: var(--shadow);
+            display: flex;
+            align-items: center;
+            gap: 16px;
+            flex-wrap: wrap;
+        }
+        .auto-panel .auto-title {
+            font-weight: 700;
+            color: var(--primary);
+            font-size: 0.9rem;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+        .auto-panel .auto-desc {
+            color: var(--text-light);
+            font-size: 0.82rem;
+            flex: 1;
+        }
+        .toggle-switch {
+            position: relative;
+            width: 48px;
+            height: 26px;
+        }
+        .toggle-switch input { opacity: 0; width: 0; height: 0; }
+        .toggle-slider {
+            position: absolute;
+            cursor: pointer;
+            top: 0; left: 0; right: 0; bottom: 0;
+            background: #ccc;
+            border-radius: 26px;
+            transition: 0.3s;
+        }
+        .toggle-slider::before {
+            content: "";
+            position: absolute;
+            height: 20px; width: 20px;
+            left: 3px; bottom: 3px;
+            background: white;
+            border-radius: 50%;
+            transition: 0.3s;
+            box-shadow: 0 1px 3px rgba(0,0,0,0.2);
+        }
+        .toggle-switch input:checked + .toggle-slider { background: #4caf50; }
+        .toggle-switch input:checked + .toggle-slider::before { transform: translateX(22px); }
+        .auto-log {
+            width: 100%;
+            margin-top: 8px;
+            max-height: 120px;
+            overflow-y: auto;
+            font-size: 0.78rem;
+            color: var(--text-muted);
+            display: none;
+        }
+        .auto-log.visible { display: block; }
+        .auto-log p {
+            padding: 2px 0;
+            border-bottom: 1px solid var(--border-light);
+        }
+        .auto-blocked {
+            width: 100%;
+            margin-top: 8px;
+            padding: 10px 16px;
+            background: linear-gradient(135deg, #ff9800 0%, #f57c00 100%);
+            color: #fff;
+            font-weight: 700;
+            font-size: 0.85rem;
+            border-radius: 8px;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            animation: pulse-blocked 2s ease-in-out infinite;
+        }
+        @keyframes pulse-blocked {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.8; }
+        }
+    </style>
+</head>
+<body>
+    <!-- Header -->
+    <div class="header">
+        <div class="header-left">
+            <img src="{{ url_for('static', filename='logo.png') }}" alt="Logo" class="header-logo">
+            <h1>OTRS BOT &mdash; Asignador de Tickets</h1>
+        </div>
+        <div class="header-right">
+            <span class="badge">Incidentes-SOC</span>
+            <span class="badge-count" id="totalBadge">{{ total_tickets }} tickets</span>
+            <button class="auto-status {{ 'active' if auto_enabled else 'inactive' }}" id="autoHeaderBtn" onclick="toggleAutoPanel()">
+                <span class="auto-dot"></span>
+                Auto: {{ 'ON' if auto_enabled else 'OFF' }}
+            </button>
+        </div>
+    </div>
+
+    <!-- Navbar -->
+    <nav class="navbar">
+        <div class="nav-links">
+            <a href="/" class="nav-link active">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/></svg>
+                Asignar Tickets
+                <span class="nav-badge">{{ total_tickets }}</span>
+            </a>
+            <a href="/analysts" class="nav-link">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+                Panel Analistas
+            </a>
+            <a href="/historico" class="nav-link">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/></svg>
+                Hist&oacute;rico
+            </a>
+            <a href="/settings" class="nav-link">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+                Configuraci&oacute;n
+            </a>
+        </div>
+        <img src="{{ url_for('static', filename='logo.ico') }}" alt="" class="nav-mascot">
+    </nav>
+
+    <div class="container">
+        {% if error %}
+        <div class="error-box">{{ error }}</div>
+        {% endif %}
+
+        <!-- Auto-assign panel -->
+        <div class="auto-panel" id="autoPanel">
+            <div class="auto-title">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+                Auto-asignaci&oacute;n
+            </div>
+            <div class="auto-desc">
+                Agrupa alertas similares, ordena por severidad (Critical &gt; High &gt; Medium &gt; Low) y reparte equilibradamente entre los N1 (asigna al analista con menos carga).<br>
+                Horario: L&ndash;J 8:00&ndash;17:30 &bull; V 8:00&ndash;14:00 &bull; Ciclo cada 30s.
+            </div>
+            <label class="toggle-switch">
+                <input type="checkbox" id="autoToggle" {{ 'checked' if auto_enabled else '' }}
+                       onchange="toggleAutoAssign(this.checked)">
+                <span class="toggle-slider"></span>
+            </label>
+            {% if auto_stopped_msg %}
+            <div class="auto-blocked" id="autoBlockedMsg">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+                {{ auto_stopped_msg }}
+            </div>
+            {% endif %}
+            <div class="auto-log {{ 'visible' if auto_log else '' }}" id="autoLog">
+                {% for entry in auto_log %}
+                <p>{{ entry }}</p>
+                {% endfor %}
+            </div>
+        </div>
+
+        <!-- Stats bar -->
+        <div class="stats-bar">
+            <div class="stat-card">
+                <div class="stat-label">Tickets nuevos</div>
+                <div class="stat-value">{{ total_tickets }}</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-label">P&aacute;gina</div>
+                <div class="stat-value accent">{{ page }} / {{ total_pages }}</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-label">Mostrando</div>
+                <div class="stat-value">{{ tickets|length }}</div>
+            </div>
+        </div>
+
+        <form id="assignForm" method="POST" action="/assign">
+            <input type="hidden" name="page" value="{{ page }}">
+            <!-- Toolbar -->
+            <div class="toolbar">
+                <label for="analyst">Asignar a:</label>
+                <select name="analyst" id="analyst">
+                    <optgroup label="N1">
+                    {% for a in analysts %}
+                    <option value="{{ a }}">{{ a.split('@')[0] | replace('.', ' ') | title }} ({{ a }})</option>
+                    {% endfor %}
+                    </optgroup>
+                    {% if analysts_n2 %}
+                    <optgroup label="N2">
+                    {% for a in analysts_n2 %}
+                    <option value="{{ a }}">{{ a.split('@')[0] | replace('.', ' ') | title }} ({{ a }})</option>
+                    {% endfor %}
+                    </optgroup>
+                    {% endif %}
+                    {% if analysts_n3 %}
+                    <optgroup label="N3">
+                    {% for a in analysts_n3 %}
+                    <option value="{{ a }}">{{ a.split('@')[0] | replace('.', ' ') | title }} ({{ a }})</option>
+                    {% endfor %}
+                    </optgroup>
+                    {% endif %}
+                    {% if analysts_n4 %}
+                    <optgroup label="N4">
+                    {% for a in analysts_n4 %}
+                    <option value="{{ a }}">{{ a.split('@')[0] | replace('.', ' ') | title }} ({{ a }})</option>
+                    {% endfor %}
+                    </optgroup>
+                    {% endif %}
+                </select>
+                <button type="button" class="btn btn-primary" id="btnAssign" disabled
+                        onclick="showConfirm()">
+                    Asignar seleccionados
+                </button>
+                <button type="button" class="btn btn-secondary" onclick="toggleAll()">
+                    Sel. todos
+                </button>
+                <span class="selected-count" id="selectedCount">0 seleccionados</span>
+            </div>
+
+            <!-- Filtros -->
+            <div class="toolbar" style="gap:16px;flex-wrap:wrap;">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--text-muted)" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+                <input type="text" id="filterInput" placeholder="Buscar por t&iacute;tulo, n&uacute;mero, cliente…"
+                       style="flex:1;min-width:200px;padding:9px 14px;border:1px solid var(--border);border-radius:8px;font-size:0.88rem;font-family:inherit;background:var(--bg);color:var(--text);"
+                       oninput="applyFilter()">
+                <div style="display:flex;gap:6px;align-items:center;">
+                    <span style="font-size:0.8rem;color:var(--text-muted);font-weight:600;">Severidad:</span>
+                    <button type="button" class="btn-sev active" data-sev="all" onclick="setSeverity(this)">Todos</button>
+                    <button type="button" class="btn-sev btn-sev-crit" data-sev="critical" onclick="setSeverity(this)">● CRITICAL <span class="sev-count" id="countCritical">0</span></button>
+                    <button type="button" class="btn-sev btn-sev-high" data-sev="high" onclick="setSeverity(this)">● HIGH <span class="sev-count" id="countHigh">0</span></button>
+                    <button type="button" class="btn-sev btn-sev-med" data-sev="medium" onclick="setSeverity(this)">● MEDIUM <span class="sev-count" id="countMedium">0</span></button>
+                    <button type="button" class="btn-sev btn-sev-low" data-sev="low" onclick="setSeverity(this)">● LOW <span class="sev-count" id="countLow">0</span></button>
+                    <button type="button" class="btn-sev" data-sev="other" onclick="setSeverity(this)">Otro <span class="sev-count" id="countOther">0</span></button>
+                </div>
+                <span id="filterCount" style="color:var(--text-muted);font-size:0.82rem;"></span>
+            </div>
+
+            <!-- Tabla de tickets -->
+            <div class="table-wrapper">
+                <table>
+                    <thead>
+                        <tr>
+                            <th><input type="checkbox" id="checkAll" onclick="toggleAll()"></th>
+                            <th class="sortable" data-col="0" onclick="sortTable(this)">ID <span class="sort-arrow">▲▼</span></th>
+                            <th class="sortable" data-col="1" onclick="sortTable(this)">N.&ordm; Ticket <span class="sort-arrow">▲▼</span></th>
+                            <th class="sortable" data-col="2" onclick="sortTable(this)">T&iacute;tulo <span class="sort-arrow">▲▼</span></th>
+                            <th>Estado</th>
+                            <th>Tipo</th>
+                            <th class="sortable" data-col="5" onclick="sortTable(this)">Owner <span class="sort-arrow">▲▼</span></th>
+                            <th class="sortable" data-col="6" onclick="sortTable(this)">Cliente <span class="sort-arrow">▲▼</span></th>
+                            <th class="sortable sort-desc" data-col="7" onclick="sortTable(this)">Creado <span class="sort-arrow">▼</span></th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% if tickets %}
+                            {% for t in tickets %}
+                            <tr id="row-{{ t.ticket_id }}">
+                                <td>
+                                    <input type="checkbox" name="ticket_ids"
+                                           value="{{ t.ticket_id }}"
+                                           onchange="updateCount()">
+                                </td>
+                                <td style="font-weight:600; color:var(--primary);">{{ t.ticket_id }}</td>
+                                <td>{{ t.ticket_number }}</td>
+                                <td class="title-cell">{{ t.title }}</td>
+                                <td><span class="state-badge state-new">&#9679; {{ t.state }}</span></td>
+                                <td class="type-incident">{{ t.ticket_type or '&ndash;' }}</td>
+                                <td class="owner-cell">{{ t.owner or '&ndash;' }}</td>
+                                <td>{{ t.customer_id or '&ndash;' }}</td>
+                                <td style="color:var(--text-light); font-size:0.82rem;">{{ t.create_time.strftime('%d/%m/%Y %H:%M') if t.create_time else '&ndash;' }}</td>
+                            </tr>
+                            {% endfor %}
+                        {% else %}
+                            <tr>
+                                <td colspan="9">
+                                    <div class="empty-msg">
+                                        <div class="icon">&#10003;</div>
+                                        No hay tickets nuevos en Incidentes-SOC
+                                    </div>
+                                </td>
+                            </tr>
+                        {% endif %}
+                    </tbody>
+                </table>
+            </div>
+        </form>
+
+    </div>
+
+    <!-- Paginación sticky bottom -->
+    <div class="pagination-bar" id="paginationBarWrap"
+         data-page="{{ page }}" data-total="{{ total_pages }}" data-perpage="{{ per_page }}">
+        <div class="per-page-selector">
+            <span>Mostrar</span>
+            <select id="perPageSelect" onchange="changePerPage(this.value)">
+                <option value="25" {{ 'selected' if per_page == 25 else '' }}>25</option>
+                <option value="50" {{ 'selected' if per_page == 50 else '' }}>50</option>
+                <option value="100" {{ 'selected' if per_page == 100 else '' }}>100</option>
+                <option value="150" {{ 'selected' if per_page == 150 else '' }}>150</option>
+                <option value="250" {{ 'selected' if per_page == 250 else '' }}>250</option>
+                <option value="500" {{ 'selected' if per_page == 500 else '' }}>500</option>
+            </select>
+            <span>por p&aacute;gina</span>
+        </div>
+        <div class="pagination" id="paginationBar"></div>
+        <div class="page-info" style="margin:0;">{{ total_tickets }} tickets</div>
+    </div>
+
+    <!-- Modal de confirmación -->
+    <div class="modal-overlay" id="confirmModal">
+        <div class="modal">
+            <h2>Confirmar asignaci&oacute;n</h2>
+            <p>Vas a asignar <span class="highlight" id="modalCount">0</span> ticket(s)
+               a <span class="highlight" id="modalAnalyst"></span></p>
+            <p>El estado cambiar&aacute; de <strong>new</strong> a <strong>pending reminder</strong>.</p>
+            <div class="modal-actions">
+                <button class="btn btn-secondary" type="button" onclick="hideConfirm()">Cancelar</button>
+                <button class="btn btn-primary" type="button" onclick="submitForm()">Confirmar</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        function getChecked() {
+            return document.querySelectorAll('input[name="ticket_ids"]:checked');
+        }
+
+        function updateCount() {
+            const count = getChecked().length;
+            document.getElementById('selectedCount').textContent = count + ' seleccionados';
+            document.getElementById('btnAssign').disabled = count === 0;
+            document.querySelectorAll('input[name="ticket_ids"]').forEach(cb => {
+                cb.closest('tr').classList.toggle('selected', cb.checked);
+            });
+        }
+
+        function toggleAll() {
+            const boxes = document.querySelectorAll('input[name="ticket_ids"]');
+            const allChecked = Array.from(boxes).every(b => b.checked);
+            boxes.forEach(b => b.checked = !allChecked);
+            document.getElementById('checkAll').checked = !allChecked;
+            updateCount();
+        }
+
+        function showConfirm() {
+            const count = getChecked().length;
+            if (count === 0) return;
+            document.getElementById('modalCount').textContent = count;
+            const sel = document.getElementById('analyst');
+            document.getElementById('modalAnalyst').textContent = sel.options[sel.selectedIndex].text;
+            document.getElementById('confirmModal').classList.add('active');
+        }
+
+        function hideConfirm() {
+            document.getElementById('confirmModal').classList.remove('active');
+        }
+
+        function submitForm() {
+            hideConfirm();
+            document.getElementById('assignForm').submit();
+        }
+
+        function goPage(p) {
+            var pp = document.getElementById('perPageSelect');
+            var perPage = pp ? pp.value : '150';
+            window.location.href = '/?page=' + p + '&per_page=' + perPage;
+        }
+
+        function changePerPage(val) {
+            window.location.href = '/?page=1&per_page=' + val;
+        }
+
+        // Build pagination buttons from data attributes
+        (function() {
+            var wrap = document.getElementById('paginationBarWrap');
+            var bar = document.getElementById('paginationBar');
+            if (!wrap || !bar) return;
+            var page = parseInt(wrap.dataset.page, 10);
+            var total = parseInt(wrap.dataset.total, 10);
+            if (total <= 1) { bar.style.display = 'none'; return; }
+
+            function addBtn(label, target, disabled) {
+                var b = document.createElement('button');
+                b.type = 'button';
+                b.className = 'page-btn' + (target === page ? ' active' : '');
+                b.innerHTML = label;
+                if (disabled) b.disabled = true;
+                else b.onclick = function() { goPage(target); };
+                bar.appendChild(b);
+            }
+            function addEllipsis() {
+                var s = document.createElement('span');
+                s.className = 'page-info';
+                s.innerHTML = '\u2026';
+                bar.appendChild(s);
+            }
+
+            addBtn('&laquo;', 1, page === 1);
+            addBtn('&lsaquo;', page - 1, page === 1);
+
+            for (var p = 1; p <= total; p++) {
+                if (p === page || (p >= page - 2 && p <= page + 2) || p === 1 || p === total) {
+                    addBtn(String(p), p, false);
+                } else if (p === page - 3 || p === page + 3) {
+                    addEllipsis();
+                }
+            }
+
+            addBtn('&rsaquo;', page + 1, page === total);
+            addBtn('&raquo;', total, page === total);
+        })();
+
+        function toggleAutoPanel() {
+            const log = document.getElementById('autoLog');
+            log.classList.toggle('visible');
+        }
+
+        function toggleAutoAssign(enabled) {
+            fetch('/api/auto-assign', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({enabled: enabled})
+            })
+            .then(r => r.json())
+            .then(data => {
+                const btn = document.getElementById('autoHeaderBtn');
+                const blockedEl = document.getElementById('autoBlockedMsg');
+                if (data.enabled) {
+                    btn.className = 'auto-status active';
+                    btn.innerHTML = '<span class="auto-dot"></span> Auto: ON';
+                    if (blockedEl) blockedEl.remove();
+                } else {
+                    btn.className = 'auto-status inactive';
+                    btn.innerHTML = '<span class="auto-dot"></span> Auto: OFF';
+                }
+                if (data.stopped_msg && !data.enabled) {
+                    if (!blockedEl) {
+                        const panel = document.getElementById('autoPanel');
+                        const div = document.createElement('div');
+                        div.className = 'auto-blocked';
+                        div.id = 'autoBlockedMsg';
+                        div.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg> ' + data.stopped_msg;
+                        const logEl = document.getElementById('autoLog');
+                        panel.insertBefore(div, logEl);
+                    }
+                }
+            });
+        }
+
+        // ── SSE: actualización en tiempo real del log y estado ──
+        (function() {
+            var evtSource = new EventSource('/api/stream/auto-log');
+            var logEl = document.getElementById('autoLog');
+            var btn = document.getElementById('autoHeaderBtn');
+            var toggle = document.getElementById('autoToggle');
+
+            evtSource.addEventListener('log', function(e) {
+                var data = JSON.parse(e.data);
+                var lines = data.lines || [];
+                var html = '';
+                for (var i = 0; i < lines.length; i++) {
+                    html += '<p>' + escHtml(lines[i]) + '</p>';
+                }
+                logEl.innerHTML = html;
+                if (lines.length > 0) logEl.classList.add('visible');
+            });
+
+            evtSource.addEventListener('status', function(e) {
+                var data = JSON.parse(e.data);
+                if (data.enabled) {
+                    btn.className = 'auto-status active';
+                    btn.innerHTML = '<span class="auto-dot"></span> Auto: ON';
+                    toggle.checked = true;
+                    var blocked = document.getElementById('autoBlockedMsg');
+                    if (blocked) blocked.remove();
+                } else {
+                    btn.className = 'auto-status inactive';
+                    btn.innerHTML = '<span class="auto-dot"></span> Auto: OFF';
+                    toggle.checked = false;
+                    if (data.stopped_msg) {
+                        var existing = document.getElementById('autoBlockedMsg');
+                        if (!existing) {
+                            var panel = document.getElementById('autoPanel');
+                            var div = document.createElement('div');
+                            div.className = 'auto-blocked';
+                            div.id = 'autoBlockedMsg';
+                            div.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg> ' + escHtml(data.stopped_msg);
+                            panel.insertBefore(div, logEl);
+                        }
+                    }
+                }
+            });
+
+            function escHtml(s) {
+                var d = document.createElement('div');
+                d.textContent = s;
+                return d.innerHTML;
+            }
+        })();
+
+        // ── Client-side sort ──
+        function sortTable(th) {
+            var table = th.closest('table');
+            var tbody = table.querySelector('tbody');
+            var rows = Array.from(tbody.querySelectorAll('tr'));
+            if (rows.length <= 1 && rows[0] && rows[0].querySelector('.empty-msg')) return;
+
+            var colIdx = parseInt(th.dataset.col, 10) + 1; // +1 for checkbox col
+            var wasAsc = th.classList.contains('sort-asc');
+            var asc = !wasAsc;
+
+            // Clear other headers
+            th.closest('tr').querySelectorAll('th.sortable').forEach(function(h) {
+                h.classList.remove('sort-asc', 'sort-desc');
+                h.querySelector('.sort-arrow').textContent = '\u25B2\u25BC';
+            });
+            th.classList.add(asc ? 'sort-asc' : 'sort-desc');
+            th.querySelector('.sort-arrow').textContent = asc ? '\u25B2' : '\u25BC';
+
+            rows.sort(function(a, b) {
+                var cellA = a.cells[colIdx];
+                var cellB = b.cells[colIdx];
+                if (!cellA || !cellB) return 0;
+                var vA = (cellA.textContent || '').trim();
+                var vB = (cellB.textContent || '').trim();
+
+                // Date column (dd/mm/yyyy HH:MM)
+                if (colIdx === 8) {
+                    var dA = parseDate(vA), dB = parseDate(vB);
+                    return asc ? dA - dB : dB - dA;
+                }
+                // Numeric columns (ID)
+                if (colIdx === 1) {
+                    return asc ? (+vA) - (+vB) : (+vB) - (+vA);
+                }
+                // Text
+                return asc ? vA.localeCompare(vB, 'es') : vB.localeCompare(vA, 'es');
+            });
+
+            rows.forEach(function(r) { tbody.appendChild(r); });
+        }
+
+        function parseDate(s) {
+            // dd/mm/yyyy HH:MM
+            var m = s.match(/(\d{2})\/(\d{2})\/(\d{4})\s+(\d{2}):(\d{2})/);
+            if (!m) return 0;
+            return new Date(+m[3], +m[2]-1, +m[1], +m[4], +m[5]).getTime();
+        }
+
+        // ── Client-side filter ──
+        var currentSeverity = 'all';
+
+        function getRowSeverity(row) {
+            var titleCell = row.cells[3]; // title column
+            if (!titleCell) return 'other';
+            var t = titleCell.textContent.toUpperCase();
+            if (/\bCRITICAL\b/.test(t)) return 'critical';
+            if (/\bHIGH\b/.test(t)) return 'high';
+            if (/\bMEDIUM\b/.test(t)) return 'medium';
+            if (/\bLOW\b/.test(t) || /\bINFO\b/.test(t) || /\bINFORMATIONAL\b/.test(t)) return 'low';
+            return 'other';
+        }
+
+        function countSeverities() {
+            var counts = {critical: 0, high: 0, medium: 0, low: 0, other: 0};
+            var rows = document.querySelectorAll('#assignForm tbody tr');
+            rows.forEach(function(r) {
+                if (r.querySelector('.empty-msg')) return;
+                counts[getRowSeverity(r)]++;
+            });
+            document.getElementById('countCritical').textContent = counts.critical;
+            document.getElementById('countHigh').textContent = counts.high;
+            document.getElementById('countMedium').textContent = counts.medium;
+            document.getElementById('countLow').textContent = counts.low;
+            document.getElementById('countOther').textContent = counts.other;
+        }
+
+        function setSeverity(btn) {
+            document.querySelectorAll('.btn-sev').forEach(function(b) { b.classList.remove('active'); });
+            btn.classList.add('active');
+            currentSeverity = btn.dataset.sev;
+            applyFilter();
+        }
+
+        function applyFilter() {
+            var q = document.getElementById('filterInput').value.toLowerCase().trim();
+            var tbody = document.querySelector('#assignForm tbody');
+            var rows = tbody.querySelectorAll('tr');
+            var visible = 0, total = 0;
+            rows.forEach(function(r) {
+                if (r.querySelector('.empty-msg')) return;
+                total++;
+                var text = r.textContent.toLowerCase();
+                var matchText = !q || text.indexOf(q) !== -1;
+                var matchSev = currentSeverity === 'all' || getRowSeverity(r) === currentSeverity;
+                var show = matchText && matchSev;
+                r.style.display = show ? '' : 'none';
+                if (show) visible++;
+            });
+            var info = document.getElementById('filterCount');
+            if (q || currentSeverity !== 'all') {
+                info.textContent = visible + ' de ' + total + ' tickets';
+            } else {
+                info.textContent = '';
+            }
+        }
+
+        // Count on page load
+        countSeverities();
+    </script>
+</body>
+</html>

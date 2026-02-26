@@ -1,0 +1,41 @@
+{
+  "analysts": [
+    "luis.albarran@oneseq.es",
+    "luis.ramos@oneseq.es",
+    "juanramon.gonzalez@oneseq.es",
+    "hugo.cisneros@oneseq.es"
+  ],
+  "analysts_n2": [
+    "jorge.moreno@alhambrait.com",
+    "dgarcia.villada@oneseq.es",
+    "alejandro.yebenes@oneseq.es"
+  ],
+  "analysts_n3": [
+    "javier.escudero@oneseq.es"
+  ],
+  "analysts_n4": [
+    "jcarlos.diaz@oneseq.es"
+  ],
+  "config": {
+    "per_page": 150,
+    "work_start": "08:00",
+    "work_end": "17:30",
+    "work_end_fri": "14:00",
+    "auto_check_interval": 30,
+    "max_load_cap": 5,
+    "max_daily_cap": 35,
+    "stale_hours": 4,
+    "schedule_busy_penalty": 3
+  },
+  "holidays": [],
+  "vacations": {},
+  "schedule": {
+    "excel_path": "planner/planner-2026.xlsx",
+    "name_map": {
+      "Hugo Cisneros Amengual": "hugo.cisneros@oneseq.es",
+      "Juan Ramon Gonzalez Hurtado": "juanramon.gonzalez@oneseq.es",
+      "Luis Alberto Albarrán Ron": "luis.albarran@oneseq.es",
+      "Luis Ramos Sánchez": "luis.ramos@oneseq.es"
+    }
+  }
+}
