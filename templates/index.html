@@ -811,7 +811,7 @@
                                 <td><span class="state-badge state-new">&#9679; {{ t.state }}</span></td>
                                 <td class="type-incident">{{ t.ticket_type or '&ndash;' }}</td>
                                 <td class="owner-cell">{{ t.owner or '&ndash;' }}</td>
-                                <td>{{ t.customer_id or '&ndash;' }}</td>
+                                <td>{{ t.customer_name or t.customer_id or '&ndash;' }}</td>
                                 <td style="color:var(--text-light); font-size:0.82rem;">{{ t.create_time.strftime('%d/%m/%Y %H:%M') if t.create_time else '&ndash;' }}</td>
                             </tr>
                             {% endfor %}

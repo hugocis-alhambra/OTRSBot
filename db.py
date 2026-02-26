@@ -75,6 +75,31 @@ def _get_tickets_detail(ticket_ids):
     return all_tickets
 
 
+def _customer_display_name(customer_id, customer_user_id):
+    """Deriva un nombre legible del cliente a partir de CustomerUserID.
+
+    Patrones:
+      - 'macmillan-otrs@alhsys.es'  → 'Macmillan'
+      - 'jesus.diaz@idae.es'         → 'IDAE'
+      - email genérico               → dominio sin TLD
+      - sin email                    → CustomerID tal cual
+    """
+    if not customer_user_id:
+        return str(customer_id) if customer_id else ""
+    local, _, domain = customer_user_id.partition("@")
+    if not domain:
+        return str(customer_id) if customer_id else customer_user_id
+    # Correos genéricos (gmail, hotmail, etc.) → mostrar email completo
+    if domain.split(".")[0].lower() in ("gmail", "hotmail", "outlook", "yahoo", "live"):
+        return customer_user_id
+    # Patrón *-otrs@alhsys.es  →  nombre antes de '-otrs'
+    if local.endswith("-otrs"):
+        return local[:-5].replace(".", " ").title()
+    # Otros: usar dominio sin TLD como nombre de organización
+    org = domain.split(".")[0]
+    return org.upper() if len(org) <= 5 else org.title()
+
+
 def _normalize_ticket(t):
     """Convierte el formato de la API al formato que espera el frontend."""
     created = t.get("Created", "")
@@ -83,13 +108,19 @@ def _normalize_ticket(t):
     except (ValueError, TypeError):
         create_time = None
 
+    customer_id = t.get("CustomerID", "")
+    customer_user = t.get("CustomerUserID", "")
+    customer_name = (t.get("Organization")
+                     or _customer_display_name(customer_id, customer_user)
+                     or str(customer_id))
+
     return {
         "ticket_id": int(t.get("TicketID", 0)),
         "ticket_number": t.get("TicketNumber", ""),
         "title": t.get("Title", ""),
         "create_time": create_time,
-        "customer_id": t.get("CustomerID", ""),
-        "customer_name": t.get("Organization") or t.get("CustomerID", ""),
+        "customer_id": customer_id,
+        "customer_name": customer_name,
         "state": t.get("State", ""),
         "queue": t.get("Queue", ""),
         "ticket_type": t.get("Type", ""),
