@@ -9,109 +9,8 @@
     <link rel="icon" href="{{ url_for('static', filename='logo.ico') }}" type="image/x-icon">
     <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
     <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
-    <style>
-        /* ── Header + Navbar ── */
-        .header { background: var(--bg-header); padding: 0 32px; height: 64px; display: flex; align-items: center; box-shadow: 0 2px 8px rgba(91,98,115,0.15); position: sticky; top: 0; z-index: 100; }
-        .mascot-tooltip { position: absolute; bottom: -32px; right: 0; background: var(--surface); color: var(--text); font-size: 0.75rem; padding: 4px 10px; border-radius: 6px; white-space: nowrap; box-shadow: 0 2px 8px rgba(0,0,0,0.2); pointer-events: none; opacity: 0; transition: opacity 0.15s; z-index: 200; }
-        .nav-link { display: flex; align-items: center; gap: 6px; padding: 12px 18px; color: rgba(255,255,255,.7); text-decoration: none; font-size: 0.85rem; font-weight: 500; transition: all 0.2s; border-bottom: 2px solid transparent; }
-        .nav-link:hover { color: #fff; background: rgba(255,255,255,.06); }
-        .nav-link.active { color: #fff; border-bottom-color: var(--accent); background: rgba(255,255,255,.06); }
-        /* ── Layout ── */
-        .container { max-width: 1200px; margin: 0 auto; padding: 28px 24px; }
-        .two-col { display: grid; grid-template-columns: 300px 1fr; gap: 20px; align-items: start; }
-        @media (max-width: 900px) { .two-col { grid-template-columns: 1fr; } }
-        /* ── Cards ── */
-        .section-card { background: var(--bg-card); border-radius: var(--radius); box-shadow: var(--shadow); border: 1px solid var(--border); margin-bottom: 16px; overflow: hidden; }
-        .section-header { display: flex; align-items: center; gap: 10px; padding: 14px 20px; border-bottom: 1px solid var(--border-light); font-weight: 600; color: var(--primary-dark); }
-        .section-header h2 { font-size: 0.95rem; }
-        /* ── Tree (sidebar) ── */
-        .year-header { display: flex; align-items: center; gap: 8px; padding: 10px 20px; cursor: pointer; font-weight: 600; font-size: 0.92rem; color: var(--primary-dark); transition: background 0.15s; }
-        .year-header:hover { background: var(--bg); }
-        .year-header .chevron { transition: transform 0.2s; opacity: 0.5; }
-        .year-header.open .chevron { transform: rotate(90deg); }
-        .month-list { display: none; }
-        .year-header.open + .month-list { display: block; }
-        .month-group { border-top: 1px solid var(--border-light); }
-        .month-header { display: flex; align-items: center; gap: 8px; padding: 8px 20px 8px 32px; cursor: pointer; font-weight: 500; font-size: 0.84rem; color: var(--text); transition: background 0.15s; }
-        .month-header:hover { background: var(--bg); }
-        .month-header .chevron { transition: transform 0.2s; opacity: 0.4; }
-        .month-header.open .chevron { transform: rotate(90deg); }
-        .month-header .badge { background: var(--border); color: var(--text-light); font-size: 0.7rem; font-weight: 600; padding: 2px 7px; border-radius: 10px; margin-left: auto; }
-        .log-list { display: none; }
-        .month-header.open + .log-list { display: block; }
-        .log-item { display: flex; align-items: center; gap: 8px; padding: 7px 20px 7px 48px; font-size: 0.8rem; color: var(--text-light); cursor: pointer; transition: background 0.15s; border-top: 1px solid var(--border-light); user-select: none; }
-        .log-item:hover { background: #f0f4ff; color: var(--primary-dark); }
-        .log-item.active { background: #edf0ff; color: var(--primary-dark); font-weight: 600; }
-        .log-item svg { opacity: 0.4; flex-shrink: 0; }
-        .log-date { font-weight: 500; min-width: 36px; }
-        .log-hours { color: var(--text-muted); }
-        .log-item .cmp-check { width: 16px; height: 16px; accent-color: var(--accent); cursor: pointer; }
-        /* ── Dashboard ── */
-        .dash-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 10px; padding: 14px 20px; }
-        .dash-stat { background: var(--bg); border-radius: 8px; padding: 12px 14px; text-align: center; }
-        .dash-val { font-size: 1.3rem; font-weight: 700; color: var(--primary-dark); line-height: 1.2; }
-        .dash-lbl { font-size: 0.7rem; color: var(--text-muted); margin-top: 3px; text-transform: uppercase; font-weight: 600; letter-spacing: 0.3px; }
-        .chart-row { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; padding: 0 20px 20px; }
-        .chart-wrap { position: relative; height: 300px; }
-        .chart-wrap.tall { height: 360px; }
-        @media (max-width: 700px) { .chart-row { grid-template-columns: 1fr; } }
-        /* ── Compare panel ── */
-        .compare-bar { display: flex; align-items: center; gap: 10px; padding: 10px 20px; background: var(--bg); border-bottom: 1px solid var(--border-light); font-size: 0.82rem; }
-        .btn-compare { padding: 5px 14px; border: none; border-radius: 6px; font-size: 0.78rem; font-weight: 600; cursor: pointer; background: var(--accent); color: #fff; }
-        .btn-compare:hover { background: var(--accent-light); }
-        /* ── Log viewer ── */
-        .log-viewer { background: var(--bg-card); border-radius: var(--radius); box-shadow: var(--shadow); border: 1px solid var(--border); overflow: hidden; }
-        .log-viewer-header { display: flex; align-items: center; justify-content: space-between; padding: 12px 20px; border-bottom: 1px solid var(--border-light); font-size: 0.85rem; font-weight: 600; color: var(--primary-dark); gap: 10px; flex-wrap: wrap; }
-        .log-viewer-meta { font-size: 0.76rem; color: var(--text-muted); font-weight: 400; }
-        .log-toolbar { display: flex; align-items: center; gap: 8px; padding: 8px 20px; border-bottom: 1px solid var(--border-light); flex-wrap: wrap; }
-        .log-toolbar input[type="text"] { flex: 1; min-width: 150px; padding: 6px 10px; border: 1px solid var(--border); border-radius: 6px; font-size: 0.8rem; font-family: inherit; background: var(--bg); color: var(--text); }
-        .btn-sev { padding: 3px 9px; border: 1px solid var(--border); border-radius: 5px; font-size: 0.72rem; cursor: pointer; background: var(--bg); color: var(--text); font-weight: 500; }
-        .btn-sev.active { background: var(--primary); color: #fff; border-color: var(--primary); }
-        .log-filter-count { font-size: 0.76rem; color: var(--text-muted); }
-        .log-viewer-body { padding: 0; max-height: 65vh; overflow-y: auto; }
-        .log-line { padding: 3px 20px; font-family: 'Consolas','Monaco','Courier New',monospace; font-size: 0.76rem; line-height: 1.55; color: var(--text); border-bottom: 1px solid var(--border-light); white-space: pre-wrap; word-break: break-all; }
-        .log-line:last-child { border-bottom: none; }
-        .log-line:hover { background: #f8f9fb; }
-        .log-line.sev-critical { border-left: 3px solid #dc3545; }
-        .log-line.sev-high { border-left: 3px solid #fd7e14; }
-        .log-line.sev-warn { border-left: 3px solid #ffc107; }
-        .log-line.sev-info { border-left: 3px solid #6c9bd1; }
-        .log-line.sev-success { border-left: 3px solid #28a745; }
-        .log-line.header-line { background: var(--bg); color: var(--text-muted); font-weight: 500; }
-        .log-line mark { background: #fff3a8; border-radius: 2px; padding: 0 1px; }
-        .log-empty { padding: 60px 20px; text-align: center; color: var(--text-muted); font-size: 0.88rem; }
-        /* ── Stats panel ── */
-        .stats-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 10px; padding: 14px 20px; }
-        .stat-card { background: var(--bg); border-radius: 8px; padding: 12px 14px; text-align: center; }
-        .stat-value { font-size: 1.25rem; font-weight: 700; color: var(--primary-dark); line-height: 1.2; }
-        .stat-label { font-size: 0.7rem; color: var(--text-muted); margin-top: 3px; text-transform: uppercase; font-weight: 600; letter-spacing: 0.3px; }
-        .sev-badges { display: flex; gap: 6px; flex-wrap: wrap; padding: 0 20px 14px; }
-        .sev-badge { display: flex; align-items: center; gap: 4px; padding: 3px 9px; border-radius: 5px; font-size: 0.73rem; font-weight: 600; }
-        .sev-badge.critical { background: #fdecea; color: #dc3545; }
-        .sev-badge.high { background: #fff3e0; color: #e65100; }
-        .sev-badge.medium { background: #fff8e1; color: #f57f17; }
-        .sev-badge.low { background: #e8f5e9; color: #2e7d32; }
-        .sev-dot { width: 7px; height: 7px; border-radius: 50%; }
-        .sev-badge.critical .sev-dot { background: #dc3545; }
-        .sev-badge.high .sev-dot { background: #fd7e14; }
-        .sev-badge.medium .sev-dot { background: #ffc107; }
-        .sev-badge.low .sev-dot { background: #28a745; }
-        .analyst-bars { padding: 10px 20px 14px; }
-        .analyst-row { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; font-size: 0.78rem; }
-        .analyst-name { min-width: 120px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-        .analyst-bar-track { flex: 1; height: 18px; background: var(--border-light); border-radius: 4px; overflow: hidden; }
-        .analyst-bar-fill { height: 100%; background: linear-gradient(90deg, var(--primary) 0%, var(--primary-light) 100%); border-radius: 4px; min-width: 2px; transition: width 0.3s; }
-        .analyst-bar-count { min-width: 28px; text-align: right; font-weight: 700; color: var(--primary-dark); font-size: 0.8rem; }
-        /* ── Buttons ── */
-        .btn-export { display: inline-flex; align-items: center; gap: 5px; padding: 5px 12px; border: 1px solid var(--border); border-radius: 6px; font-size: 0.76rem; font-weight: 600; cursor: pointer; background: var(--bg); color: var(--text); transition: all 0.15s; }
-        .btn-export:hover { background: var(--accent); color: #fff; border-color: var(--accent); }
-        /* ── Live badge ── */
-        .live-badge { display: inline-flex; align-items: center; gap: 5px; padding: 3px 10px; border-radius: 12px; font-size: 0.72rem; font-weight: 600; background: #e8f5e9; color: #2e7d32; }
-        .live-dot { width: 8px; height: 8px; border-radius: 50%; background: #2e7d32; animation: pulse 1.5s infinite; }
-        @keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: 0.3; } }
-    </style>
 </head>
-<body>
+<body class="page-historico">
     <!-- Header -->
     <div class="header">
         <div class="header-left">
@@ -203,7 +102,7 @@
                             {{ year }}
                         </div>
                         {% set year_first = loop.first %}
-                        <div class="month-list"{% if year_first %} style="display:block"{% endif %}>
+                        <div class="month-list">
                             {% for month_name, logs in months %}
                             <div class="month-group">
                                 <div class="month-header{% if loop.first and year_first %} open{% endif %}" onclick="this.classList.toggle('open')">
@@ -211,7 +110,7 @@
                                     {{ month_name }}
                                     <span class="badge">{{ logs|length }}</span>
                                 </div>
-                                <div class="log-list"{% if loop.first and year_first %} style="display:block"{% endif %}>
+                                <div class="log-list">
                                     {% for log in logs %}
                                     <div class="log-item{% if log.path == selected %} active{% endif %}"
                                          data-path="{{ log.path }}"
