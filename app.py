@@ -12,7 +12,7 @@ from functools import wraps
 
 from flask import Flask, render_template, request, jsonify, redirect, url_for, Response, session
 from db import get_new_tickets, assign_tickets, get_all_states, get_analyst_pending_tickets, get_analyst_resolved_today, get_owner_tickets, add_note_to_ticket, resolve_ticket
-from config import N1_ANALYSTS, WEB_PORT, OTRS_API, FLASK_DEBUG, TEAMS_WEBHOOK_URL, TEAMS_MONITOR_URL, SMTP_CONFIG, AUTH_USER, AUTH_PASSWORD, SECRET_KEY, VT_API_KEY
+from config import N1_ANALYSTS, WEB_PORT, OTRS_API, FLASK_DEBUG, TEAMS_WEBHOOK_URL, TEAMS_MONITOR_URL, TEAMS_SETUP_URL, SMTP_CONFIG, AUTH_USER, AUTH_PASSWORD, SECRET_KEY, VT_API_KEY
 from schedule import parse_schedule, auto_detect_names, HAS_OPENPYXL
 import requests as http_requests
 import smtplib
@@ -370,7 +370,7 @@ def send_teams_notification(severity, count, customer, analyst, ticket_numbers,
     sev_emoji = "🚨" if severity == "critical" else "🔴" if severity == "high" else "🟠"
     urgent_label = "  ‼️ URGENTE" if is_urgent else ""
 
-    # Construir filas de tickets (solo número + título, sin link redundante)
+    # Construir filas de tickets
     ticket_rows = []
     titles_list = list(titles or [])[:10]
     for i, num in enumerate(ticket_numbers[:10]):
@@ -379,10 +379,11 @@ def send_teams_notification(severity, count, customer, analyst, ticket_numbers,
             title = title[:77] + "..."
         ticket_rows.append({
             "type": "ColumnSet",
+            "spacing": "Small",
             "columns": [
-                {"type": "Column", "width": "auto", "items": [
-                    {"type": "TextBlock", "text": f"**{num}**",
-                     "size": "Small"}
+                {"type": "Column", "width": "80px", "items": [
+                    {"type": "TextBlock", "text": f"`{num}`",
+                     "size": "Small", "weight": "Bolder"}
                 ]},
                 {"type": "Column", "width": "stretch", "items": [
                     {"type": "TextBlock", "text": title, "size": "Small",
@@ -397,7 +398,7 @@ def send_teams_notification(severity, count, customer, analyst, ticket_numbers,
             "size": "Small", "isSubtle": True,
         })
 
-    # Botón: si es 1 ticket va directo, si son varios al primero
+    # Botón
     btn_title = f"Abrir {ticket_numbers[0]} en OTRS" if count == 1 else "Abrir tickets en OTRS"
     btn_url = f"{OTRS_TICKET_URL}{ticket_ids[0]}" if ticket_ids else ""
 
@@ -433,21 +434,47 @@ def send_teams_notification(severity, count, customer, analyst, ticket_numbers,
                         ],
                     },
                     {
-                        "type": "FactSet",
-                        "facts": [
-                            {"title": "Cliente", "value": customer},
-                            {"title": "Asignado a", "value": f"<at>{analyst_name}</at>"},
-                            {"title": "Tickets", "value": str(count)},
-                            {"title": "Pendientes", "value": str(pending_count)},
-                        ],
+                        "type": "ColumnSet",
                         "separator": True,
+                        "columns": [
+                            {"type": "Column", "width": "stretch", "items": [
+                                {"type": "TextBlock", "text": "Cliente",
+                                 "size": "Small", "isSubtle": True, "spacing": "None"},
+                                {"type": "TextBlock", "text": f"**{customer}**",
+                                 "size": "Medium", "spacing": "None"},
+                            ]},
+                            {"type": "Column", "width": "stretch", "items": [
+                                {"type": "TextBlock", "text": "Asignado a",
+                                 "size": "Small", "isSubtle": True, "spacing": "None"},
+                                {"type": "TextBlock", "text": f"**<at>{analyst_name}</at>**",
+                                 "size": "Medium", "spacing": "None"},
+                            ]},
+                        ],
+                    },
+                    {
+                        "type": "ColumnSet",
+                        "columns": [
+                            {"type": "Column", "width": "stretch", "items": [
+                                {"type": "TextBlock", "text": "Tickets",
+                                 "size": "Small", "isSubtle": True, "spacing": "None"},
+                                {"type": "TextBlock", "text": f"**{count}**",
+                                 "size": "Medium", "spacing": "None"},
+                            ]},
+                            {"type": "Column", "width": "stretch", "items": [
+                                {"type": "TextBlock", "text": "Pendientes",
+                                 "size": "Small", "isSubtle": True, "spacing": "None"},
+                                {"type": "TextBlock", "text": f"**{pending_count}**",
+                                 "size": "Medium", "spacing": "None"},
+                            ]},
+                        ],
                     },
                 ] + ticket_rows + ([
                     {
                         "type": "ActionSet",
                         "actions": [{"type": "Action.OpenUrl",
                                       "title": btn_title,
-                                      "url": btn_url}],
+                                      "url": btn_url,
+                                      "style": "positive"}],
                         "separator": True,
                     }
                 ] if btn_url else []),
@@ -500,26 +527,159 @@ def _send_monitor(card_body):
         auto_assign_log(f"Monitor webhook error: {e}")
 
 
+# ── Canal de set-up (Teams) ──────────────────────────────────────────────
+
+def _get_external_ip():
+    """Obtiene la IP pública del servidor."""
+    for url in ("https://api.ipify.org", "https://ifconfig.me/ip"):
+        try:
+            resp = http_requests.get(url, timeout=5)
+            if resp.status_code == 200:
+                return resp.text.strip()
+        except Exception:
+            continue
+    return "No disponible"
+
+
+def _send_setup(card_body):
+    """Envía una Adaptive Card al canal de set-up."""
+    if not TEAMS_SETUP_URL:
+        return
+    card = {
+        "type": "message",
+        "attachments": [{
+            "contentType": "application/vnd.microsoft.card.adaptive",
+            "content": {
+                "$schema": "http://adaptivecards.io/schemas/adaptive-card.json",
+                "type": "AdaptiveCard",
+                "version": "1.4",
+                "body": card_body,
+            },
+        }],
+    }
+    try:
+        resp = http_requests.post(TEAMS_SETUP_URL, json=card, timeout=10)
+        if resp.status_code not in (200, 202):
+            auto_assign_log(f"Setup webhook error: HTTP {resp.status_code}")
+    except Exception as e:
+        auto_assign_log(f"Setup webhook error: {e}")
+
+
+def monitor_setup_info():
+    """🔧 Envía info de set-up al canal: IP, credenciales, URL del bot."""
+    ext_ip = _get_external_ip()
+    now_str = datetime.now().strftime("%d/%m/%Y %H:%M")
+    bot_url = f"http://{ext_ip}:{WEB_PORT}"
+
+    _send_setup([
+        {
+            "type": "Container",
+            "style": "emphasis",
+            "bleed": True,
+            "items": [
+                {"type": "ColumnSet", "columns": [
+                    {"type": "Column", "width": "auto", "items": [
+                        {"type": "TextBlock", "text": "🔧",
+                         "size": "Large"},
+                    ]},
+                    {"type": "Column", "width": "stretch", "items": [
+                        {"type": "TextBlock", "text": "**BOT OTRS — Set-up**",
+                         "size": "Large", "weight": "Bolder"},
+                        {"type": "TextBlock", "text": now_str,
+                         "size": "Small", "isSubtle": True, "spacing": "None"},
+                    ]},
+                ]},
+            ],
+        },
+        {
+            "type": "ColumnSet",
+            "separator": True,
+            "columns": [
+                {"type": "Column", "width": "stretch", "items": [
+                    {"type": "TextBlock", "text": "IP Pública",
+                     "size": "Small", "isSubtle": True, "spacing": "None"},
+                    {"type": "TextBlock", "text": f"**`{ext_ip}`**",
+                     "size": "Medium", "spacing": "None"},
+                ]},
+                {"type": "Column", "width": "stretch", "items": [
+                    {"type": "TextBlock", "text": "Puerto",
+                     "size": "Small", "isSubtle": True, "spacing": "None"},
+                    {"type": "TextBlock", "text": f"**{WEB_PORT}**",
+                     "size": "Medium", "spacing": "None"},
+                ]},
+            ],
+        },
+        {
+            "type": "ColumnSet",
+            "columns": [
+                {"type": "Column", "width": "stretch", "items": [
+                    {"type": "TextBlock", "text": "Usuario",
+                     "size": "Small", "isSubtle": True, "spacing": "None"},
+                    {"type": "TextBlock", "text": f"**`{AUTH_USER}`**",
+                     "size": "Medium", "spacing": "None"},
+                ]},
+                {"type": "Column", "width": "stretch", "items": [
+                    {"type": "TextBlock", "text": "Contraseña",
+                     "size": "Small", "isSubtle": True, "spacing": "None"},
+                    {"type": "TextBlock", "text": f"**`{AUTH_PASSWORD}`**",
+                     "size": "Medium", "spacing": "None"},
+                ]},
+            ],
+        },
+        {
+            "type": "ActionSet",
+            "separator": True,
+            "actions": [
+                {"type": "Action.OpenUrl", "title": "🌐 Abrir BOT OTRS",
+                 "url": bot_url, "style": "positive"},
+            ],
+        },
+    ])
+
+
 def monitor_bot_started(analysts, busy_analysts):
     """🟢 Notifica que el bot se ha activado."""
     now_str = datetime.now().strftime("%H:%M")
     role_labels = {"checklist": "CK", "alert_monitoring": "AM"}
-    roles_list = [f"{a.split('@')[0]} ({role_labels.get(r, r)})"
-                  for a, r in busy_analysts.items()] if busy_analysts else []
-    analysts_str = ", ".join(a.split("@")[0] for a in analysts)
 
-    facts = [
-        {"title": "Hora", "value": now_str},
-        {"title": "Analistas", "value": analysts_str},
-    ]
-    if roles_list:
-        facts.append({"title": "Roles", "value": ", ".join(roles_list)})
+    analyst_items = []
+    for a in analysts:
+        name = a.split("@")[0]
+        role = busy_analysts.get(a)
+        badge = f" `{role_labels.get(role, role)}`" if role else ""
+        analyst_items.append(f"• {name}{badge}")
 
     _send_monitor([
-        {"type": "TextBlock", "text": "🟢 **Bot activado**",
-         "size": "Large", "weight": "Bolder", "color": "Good"},
-        {"type": "FactSet", "facts": facts, "separator": True},
+        {
+            "type": "Container",
+            "style": "good",
+            "bleed": True,
+            "items": [
+                {"type": "ColumnSet", "columns": [
+                    {"type": "Column", "width": "stretch", "items": [
+                        {"type": "TextBlock", "text": "🟢 **Bot activado**",
+                         "size": "Large", "weight": "Bolder", "color": "Good"},
+                    ]},
+                    {"type": "Column", "width": "auto", "items": [
+                        {"type": "TextBlock", "text": f"🕒 {now_str}",
+                         "size": "Small", "isSubtle": True,
+                         "horizontalAlignment": "Right"},
+                    ]},
+                ]},
+            ],
+        },
+        {
+            "type": "TextBlock",
+            "text": "\n".join(analyst_items) if analyst_items else "Sin analistas",
+            "size": "Small", "wrap": True, "separator": True,
+        },
     ])
+
+    # También enviar info de set-up al canal correspondiente
+    try:
+        monitor_setup_info()
+    except Exception:
+        pass
 
 
 def monitor_bot_stopped(analysts):
@@ -537,7 +697,7 @@ def monitor_bot_stopped(analysts):
     total_pending = sum(real_load.get(a, 0) for a in analysts)
     pct = round(total_resolved / total_assigned * 100) if total_assigned else 0
 
-    analyst_lines = []
+    analyst_rows = []
     for a in sorted(analysts, key=lambda x: daily_assigned.get(x, 0), reverse=True):
         name = a.split("@")[0]
         asig = daily_assigned.get(a, 0)
@@ -545,25 +705,70 @@ def monitor_bot_stopped(analysts):
         pend = real_load.get(a, 0)
         st = stale.get(a, 0)
         p = round(res / asig * 100) if asig else 0
-        warn = f" ⚠{st}" if st else ""
-        analyst_lines.append(f"**{name}**: {asig}→{res}✓ ({p}%) | {pend} pend{warn}")
+        warn = f" ⚠️{st}" if st else ""
+        analyst_rows.append({
+            "type": "ColumnSet",
+            "spacing": "Small",
+            "columns": [
+                {"type": "Column", "width": "stretch", "items": [
+                    {"type": "TextBlock", "text": f"**{name}**", "size": "Small"},
+                ]},
+                {"type": "Column", "width": "auto", "items": [
+                    {"type": "TextBlock",
+                     "text": f"{asig}→{res}✓ ({p}%) · {pend}⏳{warn}",
+                     "size": "Small", "isSubtle": True,
+                     "horizontalAlignment": "Right"},
+                ]},
+            ],
+        })
 
-    body = [
-        {"type": "TextBlock", "text": "🔴 **Bot detenido**",
-         "size": "Large", "weight": "Bolder", "color": "Attention"},
-        {"type": "FactSet", "facts": [
-            {"title": "Hora", "value": now_str},
-            {"title": "Asignados", "value": str(total_assigned)},
-            {"title": "Resueltos", "value": f"{total_resolved} ({pct}%)"},
-            {"title": "Pendientes", "value": str(total_pending)},
-        ], "separator": True},
-        {"type": "TextBlock", "text": "**Detalle por analista:**",
-         "size": "Small", "separator": True},
-    ]
-    for line in analyst_lines:
-        body.append({"type": "TextBlock", "text": line, "size": "Small",
-                      "spacing": "None"})
-    _send_monitor(body)
+    _send_monitor([
+        {
+            "type": "Container",
+            "style": "attention",
+            "bleed": True,
+            "items": [
+                {"type": "ColumnSet", "columns": [
+                    {"type": "Column", "width": "stretch", "items": [
+                        {"type": "TextBlock", "text": "🔴 **Bot detenido**",
+                         "size": "Large", "weight": "Bolder", "color": "Attention"},
+                    ]},
+                    {"type": "Column", "width": "auto", "items": [
+                        {"type": "TextBlock", "text": f"🕒 {now_str}",
+                         "size": "Small", "isSubtle": True,
+                         "horizontalAlignment": "Right"},
+                    ]},
+                ]},
+            ],
+        },
+        {
+            "type": "ColumnSet",
+            "separator": True,
+            "columns": [
+                {"type": "Column", "width": "stretch", "items": [
+                    {"type": "TextBlock", "text": "Asignados",
+                     "size": "Small", "isSubtle": True, "spacing": "None"},
+                    {"type": "TextBlock", "text": f"**{total_assigned}**",
+                     "size": "ExtraLarge", "weight": "Bolder", "spacing": "None"},
+                ]},
+                {"type": "Column", "width": "stretch", "items": [
+                    {"type": "TextBlock", "text": "Resueltos",
+                     "size": "Small", "isSubtle": True, "spacing": "None"},
+                    {"type": "TextBlock", "text": f"**{total_resolved}** ({pct}%)",
+                     "size": "ExtraLarge", "weight": "Bolder",
+                     "spacing": "None", "color": "Good"},
+                ]},
+                {"type": "Column", "width": "stretch", "items": [
+                    {"type": "TextBlock", "text": "Pendientes",
+                     "size": "Small", "isSubtle": True, "spacing": "None"},
+                    {"type": "TextBlock", "text": f"**{total_pending}**",
+                     "size": "ExtraLarge", "weight": "Bolder", "spacing": "None"},
+                ]},
+            ],
+        },
+        {"type": "TextBlock", "text": "**Detalle por analista**",
+         "size": "Small", "separator": True, "spacing": "Medium"},
+    ] + analyst_rows)
 
 
 def monitor_hourly_pulse(analysts):
@@ -583,26 +788,71 @@ def monitor_hourly_pulse(analysts):
     total_stale = sum(stale.get(a, 0) for a in analysts)
     status_icon = "🟢" if total_stale == 0 else "🟡" if total_stale < 5 else "🔴"
 
-    analyst_lines = []
+    analyst_rows = []
     for a in sorted(analysts, key=lambda x: daily_assigned.get(x, 0), reverse=True):
         name = a.split("@")[0]
         asig = daily_assigned.get(a, 0)
         res = resolved.get(a, 0)
         pend = real_load.get(a, 0)
         st = stale.get(a, 0)
-        warn = f" ⚠{st}" if st else ""
-        analyst_lines.append(f"{name}: {asig}↑ {res}✓ {pend}⏳{warn}")
+        warn = f" ⚠️{st}" if st else ""
+        analyst_rows.append({
+            "type": "ColumnSet",
+            "spacing": "Small",
+            "columns": [
+                {"type": "Column", "width": "stretch", "items": [
+                    {"type": "TextBlock", "text": f"**{name}**", "size": "Small"},
+                ]},
+                {"type": "Column", "width": "auto", "items": [
+                    {"type": "TextBlock",
+                     "text": f"{asig}↑ {res}✓ {pend}⏳{warn}",
+                     "size": "Small", "isSubtle": True,
+                     "horizontalAlignment": "Right"},
+                ]},
+            ],
+        })
 
-    body = [
-        {"type": "TextBlock",
-         "text": f"{status_icon} **Pulso {now_str}** — {total_assigned} asignados, "
-                 f"{total_resolved} resueltos, {total_pending} pendientes",
-         "size": "Medium", "weight": "Bolder", "wrap": True},
-    ]
-    for line in analyst_lines:
-        body.append({"type": "TextBlock", "text": line, "size": "Small",
-                      "spacing": "None", "isSubtle": True})
-    _send_monitor(body)
+    _send_monitor([
+        {
+            "type": "Container",
+            "style": "emphasis",
+            "bleed": True,
+            "items": [
+                {"type": "ColumnSet", "columns": [
+                    {"type": "Column", "width": "stretch", "items": [
+                        {"type": "TextBlock",
+                         "text": f"{status_icon} **Pulso {now_str}**",
+                         "size": "Medium", "weight": "Bolder"},
+                    ]},
+                ]},
+            ],
+        },
+        {
+            "type": "ColumnSet",
+            "separator": True,
+            "columns": [
+                {"type": "Column", "width": "stretch", "items": [
+                    {"type": "TextBlock", "text": "Asignados",
+                     "size": "Small", "isSubtle": True, "spacing": "None"},
+                    {"type": "TextBlock", "text": f"**{total_assigned}**",
+                     "size": "Large", "weight": "Bolder", "spacing": "None"},
+                ]},
+                {"type": "Column", "width": "stretch", "items": [
+                    {"type": "TextBlock", "text": "Resueltos",
+                     "size": "Small", "isSubtle": True, "spacing": "None"},
+                    {"type": "TextBlock", "text": f"**{total_resolved}**",
+                     "size": "Large", "weight": "Bolder",
+                     "spacing": "None", "color": "Good"},
+                ]},
+                {"type": "Column", "width": "stretch", "items": [
+                    {"type": "TextBlock", "text": "Pendientes",
+                     "size": "Small", "isSubtle": True, "spacing": "None"},
+                    {"type": "TextBlock", "text": f"**{total_pending}**",
+                     "size": "Large", "weight": "Bolder", "spacing": "None"},
+                ]},
+            ],
+        },
+    ] + analyst_rows)
 
 
 def monitor_shift_change(old_am, new_am, analysts):
@@ -615,25 +865,63 @@ def monitor_shift_change(old_am, new_am, analysts):
     total_assigned = sum(daily_assigned.get(a, 0) for a in analysts)
     total_resolved = sum(resolved.get(a, 0) for a in analysts)
 
-    facts = [
-        {"title": "AM (mañana)", "value": old_am.split("@")[0] if old_am else "—"},
-        {"title": "AM (tarde)", "value": new_am.split("@")[0] if new_am else "—"},
-        {"title": "Parcial", "value": f"{total_assigned} asignados, {total_resolved} resueltos"},
-    ]
+    old_name = old_am.split("@")[0] if old_am else "—"
+    new_name = new_am.split("@")[0] if new_am else "—"
 
     _send_monitor([
-        {"type": "TextBlock", "text": "📋 **Cambio de turno (14:00)**",
-         "size": "Medium", "weight": "Bolder", "color": "Accent"},
-        {"type": "FactSet", "facts": facts, "separator": True},
+        {
+            "type": "Container",
+            "style": "accent",
+            "bleed": True,
+            "items": [
+                {"type": "TextBlock", "text": "📋 **Cambio de turno (14:00)**",
+                 "size": "Medium", "weight": "Bolder", "color": "Accent"},
+            ],
+        },
+        {
+            "type": "ColumnSet",
+            "separator": True,
+            "columns": [
+                {"type": "Column", "width": "stretch", "items": [
+                    {"type": "TextBlock", "text": "Mañana →",
+                     "size": "Small", "isSubtle": True, "spacing": "None"},
+                    {"type": "TextBlock", "text": f"**{old_name}**",
+                     "size": "Medium", "spacing": "None"},
+                ]},
+                {"type": "Column", "width": "auto", "items": [
+                    {"type": "TextBlock", "text": "➡️", "size": "Large",
+                     "verticalContentAlignment": "Center"},
+                ]},
+                {"type": "Column", "width": "stretch", "items": [
+                    {"type": "TextBlock", "text": "← Tarde",
+                     "size": "Small", "isSubtle": True, "spacing": "None"},
+                    {"type": "TextBlock", "text": f"**{new_name}**",
+                     "size": "Medium", "spacing": "None"},
+                ]},
+            ],
+        },
+        {
+            "type": "TextBlock",
+            "text": f"Parcial: **{total_assigned}** asignados · **{total_resolved}** resueltos",
+            "size": "Small", "isSubtle": True, "separator": True,
+        },
     ])
 
 
 def monitor_operational_alert(message):
     """⚠️ Envía alerta operativa al canal de monitorización."""
     _send_monitor([
-        {"type": "TextBlock", "text": "⚠️ **Alerta operativa**",
-         "size": "Medium", "weight": "Bolder", "color": "Warning"},
-        {"type": "TextBlock", "text": message, "wrap": True, "size": "Small"},
+        {
+            "type": "Container",
+            "style": "warning",
+            "bleed": True,
+            "items": [
+                {"type": "TextBlock", "text": "⚠️ **Alerta operativa**",
+                 "size": "Medium", "weight": "Bolder", "color": "Warning"},
+            ],
+        },
+        {"type": "TextBlock", "text": message, "wrap": True, "size": "Small",
+         "separator": True},
     ])
 
 

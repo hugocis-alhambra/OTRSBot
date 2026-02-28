@@ -33,6 +33,7 @@ FLASK_DEBUG = os.environ.get("FLASK_DEBUG", "false").lower() in ("true", "1", "y
 # Microsoft Teams webhooks
 TEAMS_WEBHOOK_URL = os.environ.get("TEAMS_WEBHOOK_URL", "").strip()
 TEAMS_MONITOR_URL = os.environ.get("TEAMS_MONITOR_URL", "").strip()
+TEAMS_SETUP_URL = os.environ.get("TEAMS_SETUP_URL", "").strip()
 
 # SMTP para emails individuales
 SMTP_CONFIG = {

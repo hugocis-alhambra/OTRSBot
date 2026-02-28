@@ -1,7 +1,7 @@
 """Script temporal para testear notificaciones."""
 import smtplib
 from email.mime.text import MIMEText
-from config import SMTP_CONFIG, TEAMS_WEBHOOK_URL
+from config import SMTP_CONFIG, TEAMS_WEBHOOK_URL, TEAMS_MONITOR_URL, TEAMS_SETUP_URL
 import requests
 
 # ── Test EMAIL ──
@@ -49,5 +49,33 @@ if TEAMS_WEBHOOK_URL:
         print("-> Response:", resp.text[:200])
     except Exception as e:
         print("-> TEAMS ERROR:", e)
+else:
+    print("-> URL vacía, no se envía")
+
+# ── Test TEAMS SETUP ──
+print("\n=== TEST TEAMS SETUP ===")
+if TEAMS_SETUP_URL:
+    card = {
+        "type": "message",
+        "attachments": [{
+            "contentType": "application/vnd.microsoft.card.adaptive",
+            "content": {
+                "$schema": "http://adaptivecards.io/schemas/adaptive-card.json",
+                "type": "AdaptiveCard",
+                "version": "1.4",
+                "body": [{
+                    "type": "TextBlock",
+                    "text": "🔧 **TEST SET-UP** — Si ves esto, el webhook de set-up funciona.",
+                    "wrap": True,
+                }],
+            },
+        }],
+    }
+    try:
+        resp = requests.post(TEAMS_SETUP_URL, json=card, timeout=10)
+        print("-> HTTP status:", resp.status_code)
+        print("-> Response:", resp.text[:200])
+    except Exception as e:
+        print("-> SETUP ERROR:", e)
 else:
     print("-> URL vacía, no se envía")
