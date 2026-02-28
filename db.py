@@ -84,6 +84,9 @@ def _customer_display_name(customer_id, customer_user_id):
       - email genérico               → dominio sin TLD
       - sin email                    → CustomerID tal cual
     """
+    # Alias de clientes conocidos
+    _CUSTOMER_ALIASES = {"Karnovglobal": "La Ley"}
+
     if not customer_user_id:
         return str(customer_id) if customer_id else ""
     local, _, domain = customer_user_id.partition("@")
@@ -94,10 +97,12 @@ def _customer_display_name(customer_id, customer_user_id):
         return customer_user_id
     # Patrón *-otrs@alhsys.es  →  nombre antes de '-otrs'
     if local.endswith("-otrs"):
-        return local[:-5].replace(".", " ").title()
-    # Otros: usar dominio sin TLD como nombre de organización
-    org = domain.split(".")[0]
-    return org.upper() if len(org) <= 5 else org.title()
+        name = local[:-5].replace(".", " ").title()
+    else:
+        # Otros: usar dominio sin TLD como nombre de organización
+        org = domain.split(".")[0]
+        name = org.upper() if len(org) <= 5 else org.title()
+    return _CUSTOMER_ALIASES.get(name, name)
 
 
 def _normalize_ticket(t):

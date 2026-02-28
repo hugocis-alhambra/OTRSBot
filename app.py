@@ -785,6 +785,77 @@ def _calc_resolved(analysts, pending_ids):
     return resolved
 
 
+def _log_daily_summary():
+    """Escribe un resumen analítico en el log antes de cerrar la sesión."""
+    analysts = get_available_analysts() or get_analysts()
+    if not analysts:
+        return
+
+    with auto_assign_lock:
+        daily_assigned = dict(auto_assign_state.get("daily_assigned", {}))
+
+    real_load, stale, pending_ids, _ = _get_analyst_load(analysts)
+    resolved = _calc_resolved(analysts, pending_ids)
+
+    total_assigned = sum(daily_assigned.get(a, 0) for a in analysts)
+    total_resolved = sum(resolved.get(a, 0) for a in analysts)
+    total_pending = sum(real_load.get(a, 0) for a in analysts)
+
+    if total_assigned == 0:
+        return  # No hubo asignaciones, no escribir resumen
+
+    pct_resolved = round(total_resolved / total_assigned * 100) if total_assigned else 0
+
+    auto_assign_log("════════════════════════════════════════")
+    auto_assign_log("📊 RESUMEN DE JORNADA")
+    auto_assign_log("════════════════════════════════════════")
+    auto_assign_log(
+        f"Total: {total_assigned} asignados | {total_resolved} resueltos "
+        f"({pct_resolved}%) | {total_pending} pendientes al cierre"
+    )
+
+    # Detalle por analista
+    auto_assign_log("── Por analista ──")
+    sorted_analysts = sorted(analysts, key=lambda a: daily_assigned.get(a, 0), reverse=True)
+    for a in sorted_analysts:
+        name = a.split("@")[0]
+        assigned = daily_assigned.get(a, 0)
+        res = resolved.get(a, 0)
+        pend = real_load.get(a, 0)
+        stale_count = stale.get(a, 0)
+        pct = round(res / assigned * 100) if assigned else 0
+        stale_str = f" ⚠ {stale_count} estancados" if stale_count else ""
+        auto_assign_log(
+            f"  {name}: {assigned} asignados, {res} resueltos ({pct}%), "
+            f"{pend} pendientes{stale_str}"
+        )
+
+    # Detalle por severidad (parseando el log de sesión en disco)
+    fpath = auto_assign_state.get("session_log_file")
+    if fpath and os.path.isfile(fpath):
+        try:
+            with open(fpath, "r", encoding="utf-8") as f:
+                log_lines = f.readlines()
+            log_stats = _parse_log_stats(log_lines)
+
+            if log_stats["por_severidad"]:
+                auto_assign_log("── Por severidad ──")
+                sev_order = ["CRITICAL", "HIGH", "MEDIUM", "LOW", "OTHER"]
+                for s in sev_order:
+                    cnt = log_stats["por_severidad"].get(s, 0)
+                    if cnt:
+                        auto_assign_log(f"  {s}: {cnt}")
+
+            if log_stats["por_hora"]:
+                auto_assign_log("── Actividad por hora ──")
+                for h in sorted(log_stats["por_hora"].keys()):
+                    auto_assign_log(f"  {h}:00 - {int(h)+1:02d}:00 → {log_stats['por_hora'][h]} tickets")
+        except Exception:
+            pass
+
+    auto_assign_log("════════════════════════════════════════")
+
+
 def auto_assign_worker():
     """Background thread: bulk-assigns all new tickets grouped by alert pattern,
     sorted by severity, balanced by daily assignment count with hard load ceiling."""
@@ -796,6 +867,12 @@ def auto_assign_worker():
         if not enabled:
             continue
         if not is_work_hours():
+            # ── Resumen de fin de jornada ──
+            try:
+                _log_daily_summary()
+            except Exception:
+                pass
+
             # Auto-stop: desactivar y guardar histórico
             with auto_assign_lock:
                 auto_assign_state["enabled"] = False
@@ -841,6 +918,19 @@ def auto_assign_worker():
                 else:
                     auto_assign_log("Todos los analistas están de vacaciones")
                 continue
+
+            # Filtrar informes mensuales vSOC (no se auto-asignan)
+            filtered = []
+            skipped_reports = 0
+            for t in tickets:
+                title_lower = t.get("title", "").lower()
+                if "informative" in title_lower and "informe" in title_lower and "vsoc" in title_lower:
+                    skipped_reports += 1
+                else:
+                    filtered.append(t)
+            if skipped_reports:
+                auto_assign_log(f"📄 {skipped_reports} informe(s) vSOC omitidos (asignación manual)")
+            tickets = filtered
 
             groups = group_tickets(tickets)
             if not groups:
@@ -901,6 +991,20 @@ def auto_assign_worker():
                 names = ", ".join(a.split("@")[0] for a in capped_daily)
                 auto_assign_log(f"✅ Cuota diaria cumplida (≥{daily_cap}): {names}")
 
+            # Identificar analista checklist para asignaciones forzadas (hasta 14:00)
+            ck_analyst = None
+            for a, role in busy_analysts.items():
+                if role == "checklist":
+                    ck_analyst = a
+                    break
+            if not ck_analyst and now.hour < 14:
+                schedule = get_current_schedule()
+                if schedule and not schedule.get("error") and schedule.get("days"):
+                    day_sched = schedule["days"].get(now.strftime("%Y-%m-%d"), {})
+                    ck_candidate = day_sched.get("checklist")
+                    if ck_candidate and ck_candidate in analysts:
+                        ck_analyst = ck_candidate
+
             assigned_total = 0
             for g in groups:
                 ids = g["ticket_ids"]
@@ -908,6 +1012,35 @@ def auto_assign_worker():
                 sev = g["severity"].upper()
                 customer = g.get("customer_name") or g["customer_id"] or "??"
                 pattern = g.get("pattern", "").lower()
+
+                # "Fallo recepción de logs" → asignar al checklist
+                is_log_failure = "fallo" in pattern and "log" in pattern
+                if is_log_failure and ck_analyst and ck_analyst in analysts:
+                    plan = {ck_analyst: {"ids": ids, "nums": nums}}
+                    real_load[ck_analyst] = real_load.get(ck_analyst, 0) + len(ids)
+                    daily_assigned[ck_analyst] = daily_assigned.get(ck_analyst, 0) + len(ids)
+                    for analyst, batch in plan.items():
+                        ok, msg, assigned_ids = assign_tickets(batch["ids"], analyst)
+                        actual = len(assigned_ids)
+                        failed = len(batch["ids"]) - actual
+                        if ok:
+                            if failed > 0:
+                                real_load[analyst] -= failed
+                                daily_assigned[analyst] -= failed
+                            with auto_assign_lock:
+                                auto_assign_state["daily_assigned"][analyst] = daily_assigned[analyst]
+                                if analyst not in auto_assign_state["daily_assigned_ids"]:
+                                    auto_assign_state["daily_assigned_ids"][analyst] = []
+                                auto_assign_state["daily_assigned_ids"][analyst].extend(assigned_ids)
+                                _save_daily_state()
+                            nums_str = ", ".join(batch["nums"])
+                            auto_assign_log(
+                                f"[{sev}] {actual} ticket(s) ({customer}) → "
+                                f"{analyst.split('@')[0]} [CK] (hoy: {daily_assigned[analyst]}, "
+                                f"pendientes: {real_load[analyst]}) | Nº: {nums_str}"
+                            )
+                            assigned_total += actual
+                    continue
 
                 # Firewall Denial → repartir ticket a ticket (son independientes)
                 # Resto → asignar grupo entero a un analista (mismo caso)
@@ -1140,6 +1273,9 @@ def _parse_log_stats(lines):
         "tickets_detectados": 0,  # total from "Ciclo: N tickets"
         "por_hora": {},           # {"08": count, "09": count, ...}
         "asignaciones": [],       # [{hora, sev, count, analyst, customer, tickets}, ...]
+        "resumen": {},            # {nombre: {asignados, resueltos, pct, pendientes, estancados}}
+        "total_resueltos": 0,
+        "total_pendientes_cierre": 0,
     }
 
     re_assign = re.compile(
@@ -1149,6 +1285,14 @@ def _parse_log_stats(lines):
     re_ciclo = re.compile(r'Ciclo:\s+(\d+)\s+tickets?\s+→')
     re_completado = re.compile(r'Ciclo completado:\s+(\d+)\s+ticket')
     re_ts = re.compile(r'^\[(\d{2}):(\d{2}):(\d{2})\]')
+    # Resumen de jornada: "[HH:MM:SS]   nombre: 23 asignados, 22 resueltos (96%), 1 pendientes"
+    re_resumen = re.compile(
+        r'(\S+):\s+(\d+)\s+asignados,\s+(\d+)\s+resueltos\s+\((\d+)%\),\s+(\d+)\s+pendientes'
+    )
+    re_total_resumen = re.compile(
+        r'Total:\s+(\d+)\s+asignados\s+\|\s+(\d+)\s+resueltos\s+'
+        r'\((\d+)%\)\s+\|\s+(\d+)\s+pendientes'
+    )
 
     for line in lines:
         if line.startswith("Inicio:"):
@@ -1188,6 +1332,26 @@ def _parse_log_stats(lines):
                 "analyst": analyst, "customer": customer,
                 "tickets": ticket_nums,
             })
+
+        # Resumen de jornada (bloque al final del log)
+        m_res = re_resumen.search(line)
+        if m_res:
+            name = m_res.group(1)
+            stats["resumen"][name] = {
+                "asignados": int(m_res.group(2)),
+                "resueltos": int(m_res.group(3)),
+                "pct": int(m_res.group(4)),
+                "pendientes": int(m_res.group(5)),
+            }
+            # Capturar estancados si aparece
+            m_stale = re.search(r'(\d+)\s+estancados', line)
+            if m_stale:
+                stats["resumen"][name]["estancados"] = int(m_stale.group(1))
+
+        m_total = re_total_resumen.search(line)
+        if m_total:
+            stats["total_resueltos"] = int(m_total.group(2))
+            stats["total_pendientes_cierre"] = int(m_total.group(4))
 
     # Calcular duración
     if stats["inicio"] and stats["fin"]:
@@ -1517,9 +1681,13 @@ def api_historico_export():
     # Ficha resumen — KPIs destacados
     ws1.row_dimensions[3].height = 6  # spacer
 
-    kpi_labels = ["Asignados", "Detectados", "Ciclos", "Duración"]
+    kpi_labels = ["Asignados", "Resueltos", "Detectados", "Ciclos", "Duración"]
+    total_res = stats.get("total_resueltos", 0)
+    total_asig = stats.get("total_asignados", 0)
+    pct_str = f"{round(total_res / total_asig * 100)}%" if total_asig and total_res else "—"
     kpi_values = [
-        stats.get("total_asignados", 0),
+        total_asig,
+        f"{total_res} ({pct_str})" if total_res else "—",
         stats.get("tickets_detectados", 0),
         stats.get("total_ciclos", 0),
         stats.get("duracion", "—"),
@@ -1561,25 +1729,48 @@ def api_historico_export():
     ws1.column_dimensions["B"].width = 28
     ws1.column_dimensions["C"].width = 22
     ws1.column_dimensions["D"].width = 22
+    ws1.column_dimensions["E"].width = 16
+
+    resumen_analysts = stats.get("resumen", {})
+    has_resumen = bool(resumen_analysts)
 
     # ── Tabla: por analista ──
     row_offset = start_row + len(resumen_data) + 1
     ws1.cell(row=row_offset, column=1, value="Asignaciones por Analista").font = title_font
     row_offset += 1
-    an_headers = ["Analista", "Tickets asignados", "% del total"]
+    if has_resumen:
+        an_headers = ["Analista", "Asignados", "Resueltos", "% Resolución", "Pendientes"]
+    else:
+        an_headers = ["Analista", "Tickets asignados", "% del total"]
     for i, h in enumerate(an_headers, 1):
         ws1.cell(row=row_offset, column=i, value=h)
-    style_header_row(ws1, row_offset, 3)
+    style_header_row(ws1, row_offset, len(an_headers))
     ws1.row_dimensions[row_offset].height = 26
     row_offset += 1
     total_assigned = stats.get("total_asignados", 0) or 1
     for analyst, count in stats.get("por_analista", {}).items():
-        name_parts = analyst.split("@")[0].replace(".", " ").title()
+        short_name = analyst.split("@")[0]
+        name_parts = short_name.replace(".", " ").title()
         style_data_cell(ws1, row_offset, 1, center=False).value = name_parts
         style_data_cell(ws1, row_offset, 2).value = count
-        pct_cell = style_data_cell(ws1, row_offset, 3)
-        pct_cell.value = count / total_assigned
-        pct_cell.number_format = '0.0%'
+        if has_resumen and short_name in resumen_analysts:
+            r = resumen_analysts[short_name]
+            style_data_cell(ws1, row_offset, 3).value = r["resueltos"]
+            pct_cell = style_data_cell(ws1, row_offset, 4)
+            pct_cell.value = r["pct"] / 100
+            pct_cell.number_format = '0%'
+            # Color rojo si < 50%, naranja < 75%, verde >= 75%
+            if r["pct"] < 50:
+                pct_cell.font = Font(name="Calibri", bold=True, color="C62828", size=11)
+            elif r["pct"] < 75:
+                pct_cell.font = Font(name="Calibri", bold=True, color="E65100", size=11)
+            else:
+                pct_cell.font = Font(name="Calibri", bold=True, color="2E7D32", size=11)
+            style_data_cell(ws1, row_offset, 5).value = r["pendientes"]
+        else:
+            pct_cell = style_data_cell(ws1, row_offset, 3)
+            pct_cell.value = count / total_assigned
+            pct_cell.number_format = '0.0%'
         row_offset += 1
 
     # ── Tabla: por severidad ──
