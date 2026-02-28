@@ -42,13 +42,13 @@ USER otrsbot
 EXPOSE 5050
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
-    CMD curl -f http://localhost:5050/ || exit 1
+    CMD curl -f http://localhost:5050/healthz || exit 1
 
-# Gunicorn en producción: 1 worker + threads (la app usa estado en memoria)
+# Gunicorn en producción: 1 worker gevent (soporta SSE sin bloquear)
 CMD ["gunicorn", \
      "--bind", "0.0.0.0:5050", \
      "--workers", "1", \
-     "--threads", "4", \
+     "--worker-class", "gevent", \
      "--timeout", "120", \
      "--access-logfile", "-", \
      "--error-logfile", "-", \

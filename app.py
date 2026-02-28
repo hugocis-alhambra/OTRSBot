@@ -40,7 +40,7 @@ def require_login(f):
 @app.before_request
 def check_auth():
     """Protege todas las rutas excepto login y estáticos."""
-    open_paths = ("/login", "/static/")
+    open_paths = ("/login", "/static/", "/healthz")
     if any(request.path.startswith(p) for p in open_paths):
         return
     if not session.get("authenticated"):
@@ -69,6 +69,12 @@ def login():
 def logout():
     session.clear()
     return redirect(url_for("login"))
+
+
+@app.route("/healthz")
+def healthz():
+    return "ok", 200
+
 
 # ── Persistent config (analysts) ──
 CONFIG_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "settings.json")
