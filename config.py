@@ -30,8 +30,9 @@ N1_ANALYSTS = [
 WEB_PORT = int(os.environ.get("WEB_PORT", 5050))
 FLASK_DEBUG = os.environ.get("FLASK_DEBUG", "false").lower() in ("true", "1", "yes")
 
-# Microsoft Teams webhook
+# Microsoft Teams webhooks
 TEAMS_WEBHOOK_URL = os.environ.get("TEAMS_WEBHOOK_URL", "").strip()
+TEAMS_MONITOR_URL = os.environ.get("TEAMS_MONITOR_URL", "").strip()
 
 # SMTP para emails individuales
 SMTP_CONFIG = {

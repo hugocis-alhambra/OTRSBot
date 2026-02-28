@@ -10,7 +10,7 @@ from datetime import datetime, timedelta
 
 from flask import Flask, render_template, request, jsonify, redirect, url_for, Response
 from db import get_new_tickets, assign_tickets, get_all_states, get_analyst_pending_tickets, get_analyst_resolved_today
-from config import N1_ANALYSTS, WEB_PORT, OTRS_API, FLASK_DEBUG, TEAMS_WEBHOOK_URL, SMTP_CONFIG
+from config import N1_ANALYSTS, WEB_PORT, OTRS_API, FLASK_DEBUG, TEAMS_WEBHOOK_URL, TEAMS_MONITOR_URL, SMTP_CONFIG
 from schedule import parse_schedule, auto_detect_names, HAS_OPENPYXL
 import requests as http_requests
 import smtplib
@@ -415,6 +415,169 @@ def send_teams_notification(severity, count, customer, analyst, ticket_numbers,
             auto_assign_log(f"Teams webhook error: HTTP {resp.status_code}")
     except Exception as e:
         auto_assign_log(f"Teams webhook error: {e}")
+
+
+# ── Canal de monitorización (Teams) ──────────────────────────────────────
+
+def _send_monitor(card_body):
+    """Envía una Adaptive Card al canal de monitorización."""
+    if not TEAMS_MONITOR_URL:
+        return
+    card = {
+        "type": "message",
+        "attachments": [{
+            "contentType": "application/vnd.microsoft.card.adaptive",
+            "content": {
+                "$schema": "http://adaptivecards.io/schemas/adaptive-card.json",
+                "type": "AdaptiveCard",
+                "version": "1.4",
+                "body": card_body,
+            },
+        }],
+    }
+    try:
+        resp = http_requests.post(TEAMS_MONITOR_URL, json=card, timeout=10)
+        if resp.status_code not in (200, 202):
+            auto_assign_log(f"Monitor webhook error: HTTP {resp.status_code}")
+    except Exception as e:
+        auto_assign_log(f"Monitor webhook error: {e}")
+
+
+def monitor_bot_started(analysts, busy_analysts):
+    """🟢 Notifica que el bot se ha activado."""
+    now_str = datetime.now().strftime("%H:%M")
+    role_labels = {"checklist": "CK", "alert_monitoring": "AM"}
+    roles_list = [f"{a.split('@')[0]} ({role_labels.get(r, r)})"
+                  for a, r in busy_analysts.items()] if busy_analysts else []
+    analysts_str = ", ".join(a.split("@")[0] for a in analysts)
+
+    facts = [
+        {"title": "Hora", "value": now_str},
+        {"title": "Analistas", "value": analysts_str},
+    ]
+    if roles_list:
+        facts.append({"title": "Roles", "value": ", ".join(roles_list)})
+
+    _send_monitor([
+        {"type": "TextBlock", "text": "🟢 **Bot activado**",
+         "size": "Large", "weight": "Bolder", "color": "Good"},
+        {"type": "FactSet", "facts": facts, "separator": True},
+    ])
+
+
+def monitor_bot_stopped(analysts):
+    """🔴 Notifica que el bot se ha detenido con resumen del día."""
+    now_str = datetime.now().strftime("%H:%M")
+
+    with auto_assign_lock:
+        daily_assigned = dict(auto_assign_state.get("daily_assigned", {}))
+
+    real_load, stale, pending_ids, _ = _get_analyst_load(analysts)
+    resolved = _calc_resolved(analysts, pending_ids)
+
+    total_assigned = sum(daily_assigned.get(a, 0) for a in analysts)
+    total_resolved = sum(resolved.get(a, 0) for a in analysts)
+    total_pending = sum(real_load.get(a, 0) for a in analysts)
+    pct = round(total_resolved / total_assigned * 100) if total_assigned else 0
+
+    analyst_lines = []
+    for a in sorted(analysts, key=lambda x: daily_assigned.get(x, 0), reverse=True):
+        name = a.split("@")[0]
+        asig = daily_assigned.get(a, 0)
+        res = resolved.get(a, 0)
+        pend = real_load.get(a, 0)
+        st = stale.get(a, 0)
+        p = round(res / asig * 100) if asig else 0
+        warn = f" ⚠{st}" if st else ""
+        analyst_lines.append(f"**{name}**: {asig}→{res}✓ ({p}%) | {pend} pend{warn}")
+
+    body = [
+        {"type": "TextBlock", "text": "🔴 **Bot detenido**",
+         "size": "Large", "weight": "Bolder", "color": "Attention"},
+        {"type": "FactSet", "facts": [
+            {"title": "Hora", "value": now_str},
+            {"title": "Asignados", "value": str(total_assigned)},
+            {"title": "Resueltos", "value": f"{total_resolved} ({pct}%)"},
+            {"title": "Pendientes", "value": str(total_pending)},
+        ], "separator": True},
+        {"type": "TextBlock", "text": "**Detalle por analista:**",
+         "size": "Small", "separator": True},
+    ]
+    for line in analyst_lines:
+        body.append({"type": "TextBlock", "text": line, "size": "Small",
+                      "spacing": "None"})
+    _send_monitor(body)
+
+
+def monitor_hourly_pulse(analysts):
+    """📊 Envía pulso horario con estado actual."""
+    now_str = datetime.now().strftime("%H:%M")
+
+    with auto_assign_lock:
+        daily_assigned = dict(auto_assign_state.get("daily_assigned", {}))
+
+    real_load, stale, pending_ids, _ = _get_analyst_load(analysts)
+    resolved = _calc_resolved(analysts, pending_ids)
+
+    total_assigned = sum(daily_assigned.get(a, 0) for a in analysts)
+    total_resolved = sum(resolved.get(a, 0) for a in analysts)
+    total_pending = sum(real_load.get(a, 0) for a in analysts)
+
+    total_stale = sum(stale.get(a, 0) for a in analysts)
+    status_icon = "🟢" if total_stale == 0 else "🟡" if total_stale < 5 else "🔴"
+
+    analyst_lines = []
+    for a in sorted(analysts, key=lambda x: daily_assigned.get(x, 0), reverse=True):
+        name = a.split("@")[0]
+        asig = daily_assigned.get(a, 0)
+        res = resolved.get(a, 0)
+        pend = real_load.get(a, 0)
+        st = stale.get(a, 0)
+        warn = f" ⚠{st}" if st else ""
+        analyst_lines.append(f"{name}: {asig}↑ {res}✓ {pend}⏳{warn}")
+
+    body = [
+        {"type": "TextBlock",
+         "text": f"{status_icon} **Pulso {now_str}** — {total_assigned} asignados, "
+                 f"{total_resolved} resueltos, {total_pending} pendientes",
+         "size": "Medium", "weight": "Bolder", "wrap": True},
+    ]
+    for line in analyst_lines:
+        body.append({"type": "TextBlock", "text": line, "size": "Small",
+                      "spacing": "None", "isSubtle": True})
+    _send_monitor(body)
+
+
+def monitor_shift_change(old_am, new_am, analysts):
+    """📋 Notifica cambio de turno AM/PM a las 14:00."""
+    with auto_assign_lock:
+        daily_assigned = dict(auto_assign_state.get("daily_assigned", {}))
+    real_load, _, pending_ids, _ = _get_analyst_load(analysts)
+    resolved = _calc_resolved(analysts, pending_ids)
+
+    total_assigned = sum(daily_assigned.get(a, 0) for a in analysts)
+    total_resolved = sum(resolved.get(a, 0) for a in analysts)
+
+    facts = [
+        {"title": "AM (mañana)", "value": old_am.split("@")[0] if old_am else "—"},
+        {"title": "AM (tarde)", "value": new_am.split("@")[0] if new_am else "—"},
+        {"title": "Parcial", "value": f"{total_assigned} asignados, {total_resolved} resueltos"},
+    ]
+
+    _send_monitor([
+        {"type": "TextBlock", "text": "📋 **Cambio de turno (14:00)**",
+         "size": "Medium", "weight": "Bolder", "color": "Accent"},
+        {"type": "FactSet", "facts": facts, "separator": True},
+    ])
+
+
+def monitor_operational_alert(message):
+    """⚠️ Envía alerta operativa al canal de monitorización."""
+    _send_monitor([
+        {"type": "TextBlock", "text": "⚠️ **Alerta operativa**",
+         "size": "Medium", "weight": "Bolder", "color": "Warning"},
+        {"type": "TextBlock", "text": message, "wrap": True, "size": "Small"},
+    ])
 
 
 def send_email_notification(severity, count, customer, analyst, ticket_numbers, ticket_ids):
@@ -873,6 +1036,14 @@ def auto_assign_worker():
             except Exception:
                 pass
 
+            # Notificación de monitorización — bot detenido
+            try:
+                _stop_analysts = get_available_analysts() or get_analysts()
+                if _stop_analysts:
+                    monitor_bot_stopped(_stop_analysts)
+            except Exception:
+                pass
+
             # Auto-stop: desactivar y guardar histórico
             with auto_assign_lock:
                 auto_assign_state["enabled"] = False
@@ -905,6 +1076,29 @@ def auto_assign_worker():
                     auto_assign_log(f"📅 Planificación actualizada → semana {iso_week}/{iso_year}")
                 elif sched and sched.get("error"):
                     auto_assign_log(f"⚠ Error cargando planificación semana {iso_week}: {sched['error']}")
+
+        # ── Pulso horario y cambio de turno ──
+        try:
+            _current_hour = now_dt.hour
+            with auto_assign_lock:
+                _last_pulse = auto_assign_state.get("_last_pulse_hour")
+            if _last_pulse is None or _current_hour != _last_pulse:
+                with auto_assign_lock:
+                    auto_assign_state["_last_pulse_hour"] = _current_hour
+                # No enviar pulso la primera iteración (ya se envió notificación de inicio)
+                if _last_pulse is not None:
+                    _pulse_analysts = get_available_analysts() or get_analysts()
+                    if _pulse_analysts:
+                        monitor_hourly_pulse(_pulse_analysts)
+                    # Cambio de turno a las 14:00
+                    if _current_hour == 14 and _last_pulse < 14:
+                        _today_sched = get_today_schedule()
+                        if _today_sched:
+                            _old_am = _today_sched.get("alert_am")
+                            _new_am = _today_sched.get("alert_pm")
+                            monitor_shift_change(_old_am, _new_am, _pulse_analysts)
+        except Exception:
+            pass
 
         try:
             tickets, total = get_new_tickets(page=1, per_page=500)
@@ -972,12 +1166,21 @@ def auto_assign_worker():
 
             # Alertas anti-abuse: analistas con tickets estancados
             stale_h = cfg["stale_hours"]
+            _stale_details = []
             for a in analysts:
                 if stale[a] > 0:
                     auto_assign_log(
                         f"⚠ {a.split('@')[0]} tiene {stale[a]} ticket(s) "
                         f"estancado(s) (>{stale_h}h sin resolver)"
                     )
+                    _stale_details.append(f"{a.split('@')[0]}: {stale[a]}")
+            # Alerta operativa si hay demasiados tickets estancados
+            _total_stale = sum(stale.get(a, 0) for a in analysts)
+            if _total_stale >= 5:
+                monitor_operational_alert(
+                    f"🔥 {_total_stale} tickets estancados (>{stale_h}h)\n"
+                    + "\n".join(_stale_details)
+                )
 
             # Avisos informativos (no afectan al reparto)
             overloaded = [a for a in analysts if real_load.get(a, 0) >= max_cap]
@@ -997,10 +1200,10 @@ def auto_assign_worker():
                 if role == "checklist":
                     ck_analyst = a
                     break
-            if not ck_analyst and now.hour < 14:
+            if not ck_analyst and now_dt.hour < 14:
                 schedule = get_current_schedule()
                 if schedule and not schedule.get("error") and schedule.get("days"):
-                    day_sched = schedule["days"].get(now.strftime("%Y-%m-%d"), {})
+                    day_sched = schedule["days"].get(now_dt.strftime("%Y-%m-%d"), {})
                     ck_candidate = day_sched.get("checklist")
                     if ck_candidate and ck_candidate in analysts:
                         ck_analyst = ck_candidate
@@ -2115,9 +2318,22 @@ def api_auto_assign():
             _open_session_log()
             _reset_daily_counters()
         auto_assign_log("Auto-asignación ACTIVADA")
+        # Notificación de monitorización
+        try:
+            _analysts = get_available_analysts() or get_analysts()
+            _busy = get_busy_analysts(_analysts) if _analysts else {}
+            monitor_bot_started(_analysts, _busy)
+        except Exception:
+            pass
     elif not enabled and was_enabled:
         # Fin de sesión → guardar histórico
         auto_assign_log("Auto-asignación DESACTIVADA")
+        try:
+            _analysts = get_available_analysts() or get_analysts()
+            if _analysts:
+                monitor_bot_stopped(_analysts)
+        except Exception:
+            pass
         _close_session_log()
 
     return jsonify({"enabled": enabled, "stopped_msg": auto_assign_state.get("stopped_msg")})
