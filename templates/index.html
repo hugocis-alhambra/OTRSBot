@@ -77,7 +77,7 @@
             </div>
             <div class="auto-desc">
                 Agrupa alertas similares, ordena por severidad (Critical &gt; High &gt; Medium &gt; Low) y reparte equilibradamente entre los N1 (asigna al analista con menos carga).<br>
-                Horario: L&ndash;J 8:00&ndash;17:30 &bull; V 8:00&ndash;14:00 &bull; Ciclo cada 30s.
+                Horario: L&ndash;J {{ work_start }}&ndash;{{ work_end }} &bull; V {{ work_start }}&ndash;{{ work_end_fri }} &bull; Ciclo cada {{ cycle_interval }}s.
             </div>
             <label class="toggle-switch">
                 <input type="checkbox" id="autoToggle" {{ 'checked' if auto_enabled else '' }}

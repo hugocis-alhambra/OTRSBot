@@ -1778,6 +1778,9 @@ def index():
         auto_log=auto_log,
         auto_stopped_msg=auto_stopped_msg,
         cycle_interval=get_config()["auto_check_interval"],
+        work_start=get_config().get("work_start", "08:00"),
+        work_end=get_config().get("work_end", "17:30"),
+        work_end_fri=get_config().get("work_end_fri", "14:00"),
     )
 
 
