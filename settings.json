@@ -64,6 +64,12 @@
       "name": "Int FW Denial",
       "text": "No se detecta criticidad en las conexiones bloqueadas ({x} denegadas); las direcciones IP no son sospechosas (internas y conocidas); se descarta criticidad.",
       "has_x": true
+    },
+    {
+      "id": "sensitive_share",
+      "name": "Sensitive Network Share",
+      "text": "Los eventos muestran, por un lado, un acceso correcto al recurso sensible \\\\*\\IPC$\\spoolss en el servidor {servidor}, realizado por el usuario {usuario_acceso} desde el equipo interno {ip_origen_acceso}, sin errores ni acciones adicionales asociadas en el propio registro (5145), y por otro, varios picos de transferencia SMB elevados generados por {usuario_trafico} desde {ip_origen_trafico} hacia el mismo servidor ({ip_servidor}:445), todos aceptados por el firewall y sin indicios de bloqueo, fallos de autenticación o comportamiento irregular adicional en los eventos. No se aprecia criticidad.",
+      "has_x": false
     }
   ]
 }

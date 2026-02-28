@@ -308,14 +308,31 @@
         }
         .denials-stepper button:hover { background: var(--primary); color: #fff; }
         .denials-stepper button:active { transform: scale(0.92); }
-        .denials-input {
-            width: 52px; padding: 6px 4px; border: none; border-left: 1px solid var(--border);
-            border-right: 1px solid var(--border); text-align: center; font-size: 0.9rem;
-            font-family: inherit; font-weight: 700; background: #fff; outline: none;
+
+        /* Placeholder inputs */
+        .placeholder-inputs {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+            gap: 10px;
+        }
+        .placeholder-field {
+            display: flex; flex-direction: column; gap: 4px;
+        }
+        .placeholder-field label {
+            font-size: 0.72rem; font-weight: 600; color: var(--text-muted);
+            text-transform: none; letter-spacing: 0; margin: 0;
+        }
+        .placeholder-field input {
+            padding: 7px 10px; border: 1px solid var(--border); border-radius: 8px;
+            font-size: 0.84rem; font-family: inherit; outline: none;
+            transition: border-color 0.15s;
+        }
+        .placeholder-field input:focus { border-color: var(--accent); }
+        .placeholder-field input.stepper-input {
+            width: 70px; text-align: center; font-weight: 700;
             -moz-appearance: textfield;
         }
-        .denials-input::-webkit-inner-spin-button,
-        .denials-input::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+        .placeholder-field input.stepper-input::-webkit-inner-spin-button,
+        .placeholder-field input.stepper-input::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
 
         .ws-empty {
             text-align: center; padding: 60px 20px; color: var(--text-muted);
@@ -563,13 +580,9 @@
                     <label>Plantilla</label>
                     <div class="template-chips" id="templateChips"></div>
                 </div>
-                <div class="field-group" id="denialsGroup" style="display:none;">
-                    <label>Conexiones denegadas</label>
-                    <div class="denials-stepper">
-                        <button type="button" onclick="stepDenials(-1)">&minus;</button>
-                        <input type="number" class="denials-input" id="denialsCount" value="1" min="1" oninput="updateTemplateText()">
-                        <button type="button" onclick="stepDenials(1)">+</button>
-                    </div>
+                <div class="field-group" id="placeholderFields" style="display:none;">
+                    <label>Variables de la plantilla</label>
+                    <div id="placeholderInputs" class="placeholder-inputs"></div>
                 </div>
                 <div class="field-group">
                     <label>Nota de resoluci&oacute;n</label>
@@ -925,7 +938,8 @@
         document.getElementById('resolveNote').value = '';
         currentTemplate = null;
         document.querySelectorAll('.template-chip').forEach(c => c.classList.remove('active'));
-        document.getElementById('denialsGroup').style.display = 'none';
+        document.getElementById('placeholderFields').style.display = 'none';
+        document.getElementById('placeholderInputs').innerHTML = '';
         document.getElementById('resolveModal').classList.add('open');
 
         // Check if VT was analyzed for this ticket to auto-populate
@@ -967,35 +981,62 @@
         currentTemplate = tplId;
         document.querySelectorAll('.template-chip').forEach(c => c.classList.remove('active'));
         if (btn) btn.classList.add('active');
-        const denialsGroup = document.getElementById('denialsGroup');
+        const phFields = document.getElementById('placeholderFields');
+        const phInputs = document.getElementById('placeholderInputs');
+        phInputs.innerHTML = '';
         if (tplId === 'custom') {
-            denialsGroup.style.display = 'none';
+            phFields.style.display = 'none';
             document.getElementById('resolveNote').value = '';
             document.getElementById('resolveNote').focus();
             return;
         }
         const tpl = WS_TEMPLATES.find(t => t.id === tplId);
         if (!tpl) return;
-        if (tpl.has_x) {
-            denialsGroup.style.display = '';
+        // Find all {placeholder} patterns
+        const matches = [...new Set((tpl.text.match(/\{([^}]+)\}/g) || []).map(m => m.slice(1, -1)))];
+        if (matches.length > 0) {
+            let html = '';
+            matches.forEach(name => {
+                if (name === 'x') {
+                    html += '<div class="placeholder-field">'
+                        + '<label>Denegaciones (x)</label>'
+                        + '<div class="denials-stepper">'
+                        + '<button type="button" onclick="stepPlaceholder(\'x\',-1)">−</button>'
+                        + '<input type="number" class="stepper-input ph-input" data-ph="x" value="1" min="1" oninput="updateTemplateText()">'
+                        + '<button type="button" onclick="stepPlaceholder(\'x\',1)">+</button>'
+                        + '</div></div>';
+                } else {
+                    const label = name.replace(/_/g, ' ');
+                    html += '<div class="placeholder-field">'
+                        + '<label>' + escHtml(label) + '</label>'
+                        + '<input type="text" class="ph-input" data-ph="' + escHtml(name) + '" placeholder="' + escHtml(label) + '" oninput="updateTemplateText()">'
+                        + '</div>';
+                }
+            });
+            phInputs.innerHTML = html;
+            phFields.style.display = '';
             updateTemplateText();
         } else {
-            denialsGroup.style.display = 'none';
+            phFields.style.display = 'none';
             document.getElementById('resolveNote').value = tpl.text;
         }
     }
 
     function updateTemplateText() {
-        const x = document.getElementById('denialsCount').value || '1';
-        const textarea = document.getElementById('resolveNote');
         const tpl = WS_TEMPLATES.find(t => t.id === currentTemplate);
-        if (tpl && tpl.has_x) {
-            textarea.value = tpl.text.replace(/\{x\}/g, x);
-        }
+        if (!tpl) return;
+        let text = tpl.text;
+        document.querySelectorAll('#placeholderInputs .ph-input').forEach(inp => {
+            const ph = inp.dataset.ph;
+            const val = inp.value || '';
+            text = text.replace(new RegExp('\\{' + ph.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\}', 'g'), val || '{' + ph + '}');
+        });
+        document.getElementById('resolveNote').value = text;
     }
 
-    function stepDenials(delta) {
-        const input = document.getElementById('denialsCount');
+    function stepPlaceholder(name, delta) {
+        const input = document.querySelector('#placeholderInputs .ph-input[data-ph="' + name + '"]');
+        if (!input) return;
         const val = Math.max(1, (parseInt(input.value) || 1) + delta);
         input.value = val;
         updateTemplateText();
