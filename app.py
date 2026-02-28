@@ -2489,6 +2489,7 @@ def workspace_view():
         error=error,
         vt_available=bool(VT_API_KEY),
         logo_b64=logo_b64,
+        ws_templates=_load_settings().get("templates", []),
     )
 
 
@@ -2604,6 +2605,7 @@ def settings_view():
     analysts_n3 = get_analysts_n3()
     analysts_n4 = get_analysts_n4()
     schedule_cfg = get_schedule_settings()
+    settings = _load_settings()
     return render_template(
         "settings.html",
         analysts=analysts,
@@ -2611,11 +2613,12 @@ def settings_view():
         analysts_n3=analysts_n3,
         analysts_n4=analysts_n4,
         config=get_config(),
-        holidays=_load_settings().get("holidays", []),
+        holidays=settings.get("holidays", []),
         vacations=get_vacations(),
         now_date=datetime.now().strftime("%Y-%m-%d"),
         schedule_path=schedule_cfg.get("excel_path", ""),
         schedule_penalty=get_config().get("schedule_busy_penalty", 3),
+        ws_templates=settings.get("templates", []),
     )
 
 
@@ -3000,6 +3003,78 @@ def api_resolution_metrics():
         "total_treated": total_closed + total_discarded,
         "global_avg_resolution": _fmt_minutes(global_avg),
     })
+
+
+# ── Templates CRUD ──────────────────────────────────────────────
+@app.route("/api/settings/templates", methods=["GET"])
+def api_get_templates():
+    """Return workspace templates list."""
+    settings = _load_settings()
+    return jsonify(settings.get("templates", []))
+
+
+@app.route("/api/settings/templates", methods=["POST"])
+def api_add_template():
+    """Add or update a workspace template."""
+    data = request.get_json(silent=True) or {}
+    name = data.get("name", "").strip()
+    text = data.get("text", "").strip()
+    has_x = bool(data.get("has_x", False))
+    tpl_id = data.get("id", "").strip()
+    if not name or not text:
+        return jsonify({"error": "Nombre y texto son obligatorios"}), 400
+
+    settings = _load_settings()
+    templates = settings.get("templates", [])
+
+    if tpl_id:
+        # Update existing
+        found = False
+        for t in templates:
+            if t["id"] == tpl_id:
+                t["name"] = name
+                t["text"] = text
+                t["has_x"] = has_x
+                found = True
+                break
+        if not found:
+            return jsonify({"error": "Plantilla no encontrada"}), 404
+    else:
+        # New template — generate id
+        import re as _re
+        slug = _re.sub(r"[^a-z0-9]+", "_", name.lower()).strip("_")
+        tpl_id = slug or f"tpl_{len(templates)}"
+        # Ensure unique id
+        existing_ids = {t["id"] for t in templates}
+        base = tpl_id
+        counter = 1
+        while tpl_id in existing_ids:
+            tpl_id = f"{base}_{counter}"
+            counter += 1
+        templates.append({"id": tpl_id, "name": name, "text": text, "has_x": has_x})
+
+    settings["templates"] = templates
+    _save_settings(settings)
+    return jsonify({"ok": True, "templates": templates})
+
+
+@app.route("/api/settings/templates", methods=["DELETE"])
+def api_delete_template():
+    """Delete a workspace template by id."""
+    data = request.get_json(silent=True) or {}
+    tpl_id = data.get("id", "").strip()
+    if not tpl_id:
+        return jsonify({"error": "ID de plantilla requerido"}), 400
+
+    settings = _load_settings()
+    templates = settings.get("templates", [])
+    new_list = [t for t in templates if t["id"] != tpl_id]
+    if len(new_list) == len(templates):
+        return jsonify({"error": "Plantilla no encontrada"}), 404
+
+    settings["templates"] = new_list
+    _save_settings(settings)
+    return jsonify({"ok": True, "templates": new_list})
 
 
 if __name__ == "__main__":

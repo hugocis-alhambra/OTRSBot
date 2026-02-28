@@ -480,6 +480,61 @@
                 </div>
             </div>
         </div>
+
+        <!-- ── Plantillas de resolución ── -->
+        <div class="section-card">
+            <div class="section-header">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+                <h2>Plantillas de resoluci&oacute;n ({{ ws_templates|length }})</h2>
+            </div>
+            <div class="section-body" style="padding:0;">
+                <p style="padding:16px 16px 8px;font-size:0.82rem;color:var(--text-light);">
+                    Plantillas disponibles en el modal de resoluci&oacute;n del Workspace. Usa <code>{x}</code> en el texto para incluir un campo de n&uacute;mero editable (ej: conexiones denegadas).
+                </p>
+                <ul class="analyst-list" id="templateList">
+                    {% for tpl in ws_templates %}
+                    <li class="analyst-item" data-tpl-id="{{ tpl.id }}" style="align-items:flex-start;">
+                        <div class="analyst-avatar" style="background:var(--accent);font-size:0.7rem;">{{ loop.index }}</div>
+                        <div class="analyst-details" style="flex:1;">
+                            <div class="analyst-name" style="display:flex;align-items:center;gap:8px;">
+                                {{ tpl.name }}
+                                {% if tpl.has_x %}<span style="font-size:0.7rem;background:var(--border-light);padding:1px 8px;border-radius:8px;color:var(--text-muted);font-weight:500;">{x}</span>{% endif %}
+                            </div>
+                            <div class="analyst-email" style="line-height:1.5;margin-top:4px;">{{ tpl.text }}</div>
+                        </div>
+                        <button class="btn-remove" onclick="editTemplate('{{ tpl.id }}')" title="Editar plantilla" style="color:var(--accent);margin-right:4px;">
+                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
+                        </button>
+                        <button class="btn-remove" onclick="deleteTemplate('{{ tpl.id }}', '{{ tpl.name|e }}')" title="Eliminar plantilla">
+                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                        </button>
+                    </li>
+                    {% endfor %}
+                </ul>
+                {% if not ws_templates %}
+                <div class="empty-msg" id="templateEmpty">No hay plantillas configuradas</div>
+                {% endif %}
+                <div class="add-form" id="templateForm" style="flex-wrap:wrap;">
+                    <input type="hidden" id="tplEditId" value="">
+                    <input type="text" id="tplName" placeholder="Nombre de la plantilla" style="flex:1;min-width:200px;"
+                           onkeydown="if(event.key==='Enter'){event.preventDefault();saveTemplate();}">
+                    <textarea id="tplText" placeholder="Texto de la plantilla... Usa {x} para campo num&eacute;rico" rows="2"
+                              style="width:100%;border:1px solid var(--border);border-radius:8px;padding:10px;font-size:0.85rem;font-family:inherit;resize:vertical;margin-top:8px;"></textarea>
+                    <div style="display:flex;align-items:center;gap:12px;width:100%;margin-top:8px;">
+                        <label style="font-size:0.82rem;display:flex;align-items:center;gap:6px;cursor:pointer;">
+                            <input type="checkbox" id="tplHasX" style="accent-color:var(--accent);">
+                            Incluye campo num&eacute;rico <code>{x}</code>
+                        </label>
+                        <div style="flex:1;"></div>
+                        <button class="btn btn-secondary" id="tplCancelBtn" onclick="cancelEditTemplate()" style="display:none;">Cancelar</button>
+                        <button class="btn btn-primary" onclick="saveTemplate()">
+                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+                            <span id="tplSaveLabel">A&ntilde;adir</span>
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
     </div>
 
     <!-- Toast -->
@@ -1012,6 +1067,99 @@
                     '<div class="sk-bar sk-toolbar"></div>' + rows + '</div>';
             });
         });
+
+        /* ── Templates CRUD ── */
+        var tplData = {{ ws_templates | tojson }};
+
+        function renderTemplateList() {
+            var ul = document.getElementById('templateList');
+            if (!tplData.length) {
+                ul.innerHTML = '<div class="empty-msg">No hay plantillas configuradas</div>';
+                return;
+            }
+            ul.innerHTML = tplData.map(function(t, i) {
+                var xBadge = t.has_x ? ' <span style="font-size:0.7rem;background:var(--border-light);padding:1px 8px;border-radius:8px;color:var(--text-muted);font-weight:500;">{x}</span>' : '';
+                return '<li class="analyst-item" data-tpl-id="' + t.id + '" style="align-items:flex-start;">' +
+                    '<div class="analyst-avatar" style="background:var(--accent);font-size:0.7rem;">' + (i+1) + '</div>' +
+                    '<div class="analyst-details" style="flex:1;">' +
+                        '<div class="analyst-name" style="display:flex;align-items:center;gap:8px;">' + escHtml(t.name) + xBadge + '</div>' +
+                        '<div class="analyst-email" style="line-height:1.5;margin-top:4px;">' + escHtml(t.text) + '</div>' +
+                    '</div>' +
+                    '<button class="btn-remove" onclick="editTemplate(\'' + t.id + '\')" title="Editar" style="color:var(--accent);margin-right:4px;">' +
+                        '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>' +
+                    '</button>' +
+                    '<button class="btn-remove" onclick="deleteTemplate(\'' + t.id + '\')" title="Eliminar">' +
+                        '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>' +
+                    '</button>' +
+                '</li>';
+            }).join('');
+        }
+
+        function escHtml(s) {
+            var d = document.createElement('div');
+            d.textContent = s;
+            return d.innerHTML;
+        }
+
+        function editTemplate(id) {
+            var tpl = tplData.find(function(t) { return t.id === id; });
+            if (!tpl) return;
+            document.getElementById('tplEditId').value = id;
+            document.getElementById('tplName').value = tpl.name;
+            document.getElementById('tplText').value = tpl.text;
+            document.getElementById('tplHasX').checked = tpl.has_x;
+            document.getElementById('tplSaveLabel').textContent = 'Guardar';
+            document.getElementById('tplCancelBtn').style.display = '';
+            document.getElementById('tplName').focus();
+        }
+
+        function cancelEditTemplate() {
+            document.getElementById('tplEditId').value = '';
+            document.getElementById('tplName').value = '';
+            document.getElementById('tplText').value = '';
+            document.getElementById('tplHasX').checked = false;
+            document.getElementById('tplSaveLabel').textContent = 'A\u00f1adir';
+            document.getElementById('tplCancelBtn').style.display = 'none';
+        }
+
+        function saveTemplate() {
+            var id = document.getElementById('tplEditId').value;
+            var name = document.getElementById('tplName').value.trim();
+            var text = document.getElementById('tplText').value.trim();
+            var has_x = document.getElementById('tplHasX').checked;
+            if (!name || !text) { showToast('Nombre y texto obligatorios', 'error'); return; }
+            var payload = {name: name, text: text, has_x: has_x};
+            if (id) payload.id = id;
+            fetch('/api/settings/templates', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify(payload)
+            })
+            .then(function(r) { return r.json(); })
+            .then(function(data) {
+                if (data.error) { showToast(data.error, 'error'); return; }
+                tplData = data.templates;
+                renderTemplateList();
+                cancelEditTemplate();
+                showToast(id ? 'Plantilla actualizada' : 'Plantilla a\u00f1adida', 'success');
+            });
+        }
+
+        function deleteTemplate(id) {
+            if (!confirm('\u00bfEliminar esta plantilla?')) return;
+            fetch('/api/settings/templates', {
+                method: 'DELETE',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({id: id})
+            })
+            .then(function(r) { return r.json(); })
+            .then(function(data) {
+                if (data.error) { showToast(data.error, 'error'); return; }
+                tplData = data.templates;
+                renderTemplateList();
+                showToast('Plantilla eliminada', 'success');
+            });
+        }
     </script>
 </body>
 </html>

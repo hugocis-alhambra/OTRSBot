@@ -45,5 +45,25 @@
       "Luis Alberto Albarrán Ron": "luis.albarran@oneseq.es",
       "Luis Ramos Sánchez": "luis.ramos@oneseq.es"
     }
-  }
+  },
+  "templates": [
+    {
+      "id": "fw_clean",
+      "name": "Ext FW Denial — IP limpia",
+      "text": "No se detecta criticidad en las conexiones bloqueadas ({x} denegadas); las direcciones IP no son sospechosas; se descarta criticidad.",
+      "has_x": true
+    },
+    {
+      "id": "fw_reported",
+      "name": "Ext FW Denial — IP reportada",
+      "text": "No se detecta criticidad en las conexiones bloqueadas ({x} denegadas); las direcciones IP no son sospechosas (la externa está ligeramente reportada); se descarta criticidad.",
+      "has_x": true
+    },
+    {
+      "id": "fw_internal",
+      "name": "Int FW Denial",
+      "text": "No se detecta criticidad en las conexiones bloqueadas ({x} denegadas); las direcciones IP no son sospechosas (internas y conocidas); se descarta criticidad.",
+      "has_x": true
+    }
+  ]
 }

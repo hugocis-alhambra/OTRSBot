@@ -202,23 +202,25 @@
         }
         @keyframes modalIn { from { opacity: 0; transform: scale(0.95) translateY(10px); } to { opacity: 1; transform: none; } }
         .modal-header {
-            padding: 22px 26px 16px; border-bottom: 1px solid var(--border-light);
+            padding: 20px 26px; border-bottom: none;
             display: flex; align-items: center; justify-content: space-between;
+            background: linear-gradient(135deg, #3d4251 0%, #4a5064 100%);
+            border-radius: 16px 16px 0 0;
         }
         .modal-header h3 {
-            margin: 0; font-size: 1rem; font-weight: 700; color: var(--text);
+            margin: 0; font-size: 1rem; font-weight: 700; color: #ffffff;
             display: flex; align-items: center; gap: 10px;
         }
         .modal-header .ticket-badge {
-            background: var(--border-light); color: var(--primary); font-size: 0.78rem;
+            background: rgba(255,255,255,0.15); color: #fff; font-size: 0.78rem;
             padding: 3px 10px; border-radius: 6px; font-weight: 600; font-family: 'SF Mono', Consolas, monospace;
         }
         .modal-close {
-            width: 30px; height: 30px; border-radius: 8px; border: none; background: none;
+            width: 30px; height: 30px; border-radius: 8px; border: none; background: rgba(255,255,255,0.1);
             cursor: pointer; display: flex; align-items: center; justify-content: center;
-            color: var(--text-muted); transition: all 0.15s;
+            color: rgba(255,255,255,0.7); transition: all 0.15s;
         }
-        .modal-close:hover { background: var(--border-light); color: var(--text); }
+        .modal-close:hover { background: rgba(255,255,255,0.2); color: #fff; }
         .modal-body { padding: 20px 26px 24px; }
         .modal-body label {
             font-size: 0.78rem; font-weight: 600; display: block; margin-bottom: 6px;
@@ -548,7 +550,7 @@
         <div class="modal-box">
             <div class="modal-header">
                 <h3>
-                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" stroke-width="2.5"><polyline points="20 6 9 17 4 12"/></svg>
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#d9a51a" stroke-width="2.5"><polyline points="20 6 9 17 4 12"/></svg>
                     Resolver ticket
                     <span class="ticket-badge" id="modalTicketNum"></span>
                 </h3>
@@ -559,11 +561,7 @@
             <div class="modal-body">
                 <div class="field-group">
                     <label>Plantilla</label>
-                    <div class="template-chips">
-                        <button type="button" class="template-chip" onclick="useTemplate('fw_clean')">FW Denial &mdash; IP limpia</button>
-                        <button type="button" class="template-chip" onclick="useTemplate('fw_reported')">FW Denial &mdash; IP reportada</button>
-                        <button type="button" class="template-chip" onclick="useTemplate('custom')">Personalizada</button>
-                    </div>
+                    <div class="template-chips" id="templateChips"></div>
                 </div>
                 <div class="field-group" id="denialsGroup" style="display:none;">
                     <label>Conexiones denegadas</label>
@@ -940,11 +938,9 @@
             });
             // Auto-suggest template based on VT results
             if (vtTags.length > 0) {
-                if (anyReported) {
-                    useTemplate('fw_reported');
-                } else {
-                    useTemplate('fw_clean');
-                }
+                const tplId = anyReported ? 'fw_reported' : 'fw_clean';
+                const chip = document.querySelector('.template-chip[data-tpl-id="' + tplId + '"]');
+                if (chip) useTemplate(tplId, chip);
             }
         }
     }
@@ -954,28 +950,47 @@
         currentResolveTicketId = null;
     }
 
-    function useTemplate(tpl) {
-        currentTemplate = tpl;
+    // ── Dynamic templates from settings ──
+    const WS_TEMPLATES = {{ ws_templates | tojson }};
+
+    function renderTemplateChips() {
+        const container = document.getElementById('templateChips');
+        let html = WS_TEMPLATES.map(t =>
+            '<button type="button" class="template-chip" data-tpl-id="' + escHtml(t.id) + '" onclick="useTemplate(\'' + escHtml(t.id) + '\', this)">' + escHtml(t.name) + '</button>'
+        ).join('');
+        html += '<button type="button" class="template-chip" data-tpl-id="custom" onclick="useTemplate(\'custom\', this)">Personalizada</button>';
+        container.innerHTML = html;
+    }
+    renderTemplateChips();
+
+    function useTemplate(tplId, btn) {
+        currentTemplate = tplId;
         document.querySelectorAll('.template-chip').forEach(c => c.classList.remove('active'));
-        event.target.classList.add('active');
+        if (btn) btn.classList.add('active');
         const denialsGroup = document.getElementById('denialsGroup');
-        if (tpl === 'fw_clean' || tpl === 'fw_reported') {
+        if (tplId === 'custom') {
+            denialsGroup.style.display = 'none';
+            document.getElementById('resolveNote').value = '';
+            document.getElementById('resolveNote').focus();
+            return;
+        }
+        const tpl = WS_TEMPLATES.find(t => t.id === tplId);
+        if (!tpl) return;
+        if (tpl.has_x) {
             denialsGroup.style.display = '';
             updateTemplateText();
         } else {
             denialsGroup.style.display = 'none';
-            document.getElementById('resolveNote').value = '';
-            document.getElementById('resolveNote').focus();
+            document.getElementById('resolveNote').value = tpl.text;
         }
     }
 
     function updateTemplateText() {
         const x = document.getElementById('denialsCount').value || '1';
         const textarea = document.getElementById('resolveNote');
-        if (currentTemplate === 'fw_clean') {
-            textarea.value = 'No se detecta criticidad en las conexiones bloqueadas (' + x + ' denegadas); las direcciones IP no son sospechosas; se descarta criticidad.';
-        } else if (currentTemplate === 'fw_reported') {
-            textarea.value = 'No se detecta criticidad en las conexiones bloqueadas (' + x + ' denegadas); las direcciones IP no son sospechosas (la externa está ligeramente reportada); se descarta criticidad.';
+        const tpl = WS_TEMPLATES.find(t => t.id === currentTemplate);
+        if (tpl && tpl.has_x) {
+            textarea.value = tpl.text.replace(/\{x\}/g, x);
         }
     }
 
