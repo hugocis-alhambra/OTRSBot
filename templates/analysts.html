@@ -215,7 +215,7 @@
 
     <!-- Modal detalle analista -->
     <div class="modal-overlay" id="modalOverlay" onclick="if(event.target===this)closeModal()">
-        <div class="modal">
+        <div class="modal modal-detail">
             <div class="modal-header">
                 <div class="analyst-info">
                     <div class="analyst-avatar" id="modalAvatar"></div>
@@ -230,24 +230,19 @@
             </div>
             <div class="modal-stats" id="modalStats"></div>
             <!-- Modal filters -->
-            <div style="padding:10px 28px 0;display:flex;gap:10px;align-items:center;flex-wrap:wrap;border-bottom:1px solid var(--border);padding-bottom:10px;" id="modalFilters">
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="var(--text-muted)" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-                <input type="text" id="modalFilterInput" placeholder="Buscar por t&iacute;tulo, n&uacute;mero, cliente…"
-                       style="flex:1;min-width:160px;padding:7px 12px;border:1px solid var(--border);border-radius:8px;font-size:0.84rem;font-family:inherit;background:var(--bg);color:var(--text);"
-                       oninput="applyModalFilter()">
-                <div style="display:flex;gap:5px;align-items:center;">
-                    <button type="button" class="btn-sev active" data-msev="all" onclick="setModalSeverity(this)"
-                            style="padding:3px 10px;border:1px solid var(--border);border-radius:6px;font-size:0.75rem;cursor:pointer;background:var(--primary);color:#fff;">Todos</button>
-                    <button type="button" class="btn-sev" data-msev="critical" onclick="setModalSeverity(this)"
-                            style="padding:3px 10px;border:1px solid var(--border);border-radius:6px;font-size:0.75rem;cursor:pointer;background:var(--bg);color:var(--text);">● CRITICAL <span class="msev-count" id="mCountCritical">0</span></button>
-                    <button type="button" class="btn-sev" data-msev="high" onclick="setModalSeverity(this)"
-                            style="padding:3px 10px;border:1px solid var(--border);border-radius:6px;font-size:0.75rem;cursor:pointer;background:var(--bg);color:var(--text);">● HIGH <span class="msev-count" id="mCountHigh">0</span></button>
-                    <button type="button" class="btn-sev" data-msev="medium" onclick="setModalSeverity(this)"
-                            style="padding:3px 10px;border:1px solid var(--border);border-radius:6px;font-size:0.75rem;cursor:pointer;background:var(--bg);color:var(--text);">● MEDIUM <span class="msev-count" id="mCountMedium">0</span></button>
-                    <button type="button" class="btn-sev" data-msev="low" onclick="setModalSeverity(this)"
-                            style="padding:3px 10px;border:1px solid var(--border);border-radius:6px;font-size:0.75rem;cursor:pointer;background:var(--bg);color:var(--text);">● LOW <span class="msev-count" id="mCountLow">0</span></button>
+            <div class="modal-filters-bar" id="modalFilters">
+                <div class="modal-search-wrap">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="var(--text-muted)" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+                    <input type="text" id="modalFilterInput" class="modal-search-input" placeholder="Buscar por t&iacute;tulo, n&uacute;mero, cliente…" oninput="applyModalFilter()">
                 </div>
-                <span id="modalFilterCount" style="color:var(--text-muted);font-size:0.78rem;"></span>
+                <div class="modal-sev-group">
+                    <button type="button" class="msev-btn active" data-msev="all" onclick="setModalSeverity(this)">Todos</button>
+                    <button type="button" class="msev-btn" data-msev="critical" onclick="setModalSeverity(this)">&#9679; CRITICAL <span class="msev-count" id="mCountCritical">0</span></button>
+                    <button type="button" class="msev-btn" data-msev="high" onclick="setModalSeverity(this)">&#9679; HIGH <span class="msev-count" id="mCountHigh">0</span></button>
+                    <button type="button" class="msev-btn" data-msev="medium" onclick="setModalSeverity(this)">&#9679; MEDIUM <span class="msev-count" id="mCountMedium">0</span></button>
+                    <button type="button" class="msev-btn" data-msev="low" onclick="setModalSeverity(this)">&#9679; LOW <span class="msev-count" id="mCountLow">0</span></button>
+                </div>
+                <span id="modalFilterCount" class="modal-filter-info"></span>
             </div>
             <div class="modal-body" id="modalBody"></div>
         </div>
@@ -307,10 +302,9 @@
                 // Reset filters
                 document.getElementById('modalFilterInput').value = '';
                 currentModalSeverity = 'all';
-                var sevBtns = filtersEl.querySelectorAll('[data-msev]');
+                var sevBtns = filtersEl.querySelectorAll('.msev-btn');
                 sevBtns.forEach(function(b) {
-                    b.style.background = b.dataset.msev === 'all' ? 'var(--primary)' : 'var(--bg)';
-                    b.style.color = b.dataset.msev === 'all' ? '#fff' : 'var(--text)';
+                    b.classList.toggle('active', b.dataset.msev === 'all');
                 });
 
                 var html = '';
@@ -395,12 +389,10 @@
 
         function setModalSeverity(btn) {
             var filtersEl = document.getElementById('modalFilters');
-            filtersEl.querySelectorAll('[data-msev]').forEach(function(b) {
-                b.style.background = 'var(--bg)';
-                b.style.color = 'var(--text)';
+            filtersEl.querySelectorAll('.msev-btn').forEach(function(b) {
+                b.classList.remove('active');
             });
-            btn.style.background = 'var(--primary)';
-            btn.style.color = '#fff';
+            btn.classList.add('active');
             currentModalSeverity = btn.dataset.msev;
             applyModalFilter();
         }
