@@ -8,55 +8,22 @@
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
     <link rel="icon" href="{{ url_for('static', filename='logo.ico') }}" type="image/x-icon">
     <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
     <style>
-        :root {
-            --primary: #5b6273;
-            --primary-dark: #474d5e;
-            --primary-light: #6e7487;
-            --accent: #bf8d07;
-            --accent-light: #d9a51a;
-            --bg: #f6f7f6;
-            --bg-card: #ffffff;
-            --bg-header: #5b6273;
-            --text: #2d2f36;
-            --text-light: #6b6e7a;
-            --text-muted: #9b9da6;
-            --border: #e2e3e5;
-            --border-light: #eeeff1;
-            --shadow: 0 1px 3px rgba(91,98,115,0.08), 0 4px 12px rgba(91,98,115,0.06);
-            --radius: 10px;
-        }
-        * { box-sizing: border-box; margin: 0; padding: 0; }
-        body { font-family: 'Inter','Segoe UI',sans-serif; background: var(--bg); color: var(--text); min-height: 100vh; }
-
         /* ── Header + Navbar ── */
         .header { background: var(--bg-header); padding: 0 32px; height: 64px; display: flex; align-items: center; box-shadow: 0 2px 8px rgba(91,98,115,0.15); position: sticky; top: 0; z-index: 100; }
-        .header-left { display: flex; align-items: center; gap: 14px; }
-        .header-logo { height: 36px; border-radius: 6px; background: #fff; padding: 3px; }
-        .header h1 { font-size: 1.15rem; font-weight: 600; color: #fff; }
-        .navbar { background: var(--primary-dark); padding: 0 32px; display: flex; align-items: center; justify-content: space-between; position: sticky; top: 64px; z-index: 99; box-shadow: 0 1px 4px rgba(0,0,0,0.1); }
-        .nav-links { display: flex; align-items: center; gap: 0; }
-        .nav-mascot { height: 32px; margin-left: 12px; filter: drop-shadow(0 1px 2px rgba(0,0,0,0.3)); cursor: pointer; transition: transform 0.2s; }
-        .nav-mascot:hover { transform: scale(1.15); }
-        .nav-mascot.spin { animation: mascot-spin 0.6s ease; }
-        @keyframes mascot-spin { 0%{transform:rotate(0)} 100%{transform:rotate(360deg)} }
-        .mascot-wrap { position: relative; display: flex; align-items: center; }
         .mascot-tooltip { position: absolute; bottom: -32px; right: 0; background: var(--surface); color: var(--text); font-size: 0.75rem; padding: 4px 10px; border-radius: 6px; white-space: nowrap; box-shadow: 0 2px 8px rgba(0,0,0,0.2); pointer-events: none; opacity: 0; transition: opacity 0.15s; z-index: 200; }
-        .mascot-wrap:hover .mascot-tooltip { opacity: 1; }
         .nav-link { display: flex; align-items: center; gap: 6px; padding: 12px 18px; color: rgba(255,255,255,.7); text-decoration: none; font-size: 0.85rem; font-weight: 500; transition: all 0.2s; border-bottom: 2px solid transparent; }
         .nav-link:hover { color: #fff; background: rgba(255,255,255,.06); }
         .nav-link.active { color: #fff; border-bottom-color: var(--accent); background: rgba(255,255,255,.06); }
-
         /* ── Layout ── */
         .container { max-width: 1200px; margin: 0 auto; padding: 28px 24px; }
         .two-col { display: grid; grid-template-columns: 300px 1fr; gap: 20px; align-items: start; }
         @media (max-width: 900px) { .two-col { grid-template-columns: 1fr; } }
-
         /* ── Cards ── */
         .section-card { background: var(--bg-card); border-radius: var(--radius); box-shadow: var(--shadow); border: 1px solid var(--border); margin-bottom: 16px; overflow: hidden; }
         .section-header { display: flex; align-items: center; gap: 10px; padding: 14px 20px; border-bottom: 1px solid var(--border-light); font-weight: 600; color: var(--primary-dark); }
         .section-header h2 { font-size: 0.95rem; }
-
         /* ── Tree (sidebar) ── */
         .year-header { display: flex; align-items: center; gap: 8px; padding: 10px 20px; cursor: pointer; font-weight: 600; font-size: 0.92rem; color: var(--primary-dark); transition: background 0.15s; }
         .year-header:hover { background: var(--bg); }
@@ -79,7 +46,6 @@
         .log-date { font-weight: 500; min-width: 36px; }
         .log-hours { color: var(--text-muted); }
         .log-item .cmp-check { width: 16px; height: 16px; accent-color: var(--accent); cursor: pointer; }
-
         /* ── Dashboard ── */
         .dash-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 10px; padding: 14px 20px; }
         .dash-stat { background: var(--bg); border-radius: 8px; padding: 12px 14px; text-align: center; }
@@ -89,12 +55,10 @@
         .chart-wrap { position: relative; height: 300px; }
         .chart-wrap.tall { height: 360px; }
         @media (max-width: 700px) { .chart-row { grid-template-columns: 1fr; } }
-
         /* ── Compare panel ── */
         .compare-bar { display: flex; align-items: center; gap: 10px; padding: 10px 20px; background: var(--bg); border-bottom: 1px solid var(--border-light); font-size: 0.82rem; }
         .btn-compare { padding: 5px 14px; border: none; border-radius: 6px; font-size: 0.78rem; font-weight: 600; cursor: pointer; background: var(--accent); color: #fff; }
         .btn-compare:hover { background: var(--accent-light); }
-
         /* ── Log viewer ── */
         .log-viewer { background: var(--bg-card); border-radius: var(--radius); box-shadow: var(--shadow); border: 1px solid var(--border); overflow: hidden; }
         .log-viewer-header { display: flex; align-items: center; justify-content: space-between; padding: 12px 20px; border-bottom: 1px solid var(--border-light); font-size: 0.85rem; font-weight: 600; color: var(--primary-dark); gap: 10px; flex-wrap: wrap; }
@@ -116,7 +80,6 @@
         .log-line.header-line { background: var(--bg); color: var(--text-muted); font-weight: 500; }
         .log-line mark { background: #fff3a8; border-radius: 2px; padding: 0 1px; }
         .log-empty { padding: 60px 20px; text-align: center; color: var(--text-muted); font-size: 0.88rem; }
-
         /* ── Stats panel ── */
         .stats-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 10px; padding: 14px 20px; }
         .stat-card { background: var(--bg); border-radius: 8px; padding: 12px 14px; text-align: center; }
@@ -139,11 +102,9 @@
         .analyst-bar-track { flex: 1; height: 18px; background: var(--border-light); border-radius: 4px; overflow: hidden; }
         .analyst-bar-fill { height: 100%; background: linear-gradient(90deg, var(--primary) 0%, var(--primary-light) 100%); border-radius: 4px; min-width: 2px; transition: width 0.3s; }
         .analyst-bar-count { min-width: 28px; text-align: right; font-weight: 700; color: var(--primary-dark); font-size: 0.8rem; }
-
         /* ── Buttons ── */
         .btn-export { display: inline-flex; align-items: center; gap: 5px; padding: 5px 12px; border: 1px solid var(--border); border-radius: 6px; font-size: 0.76rem; font-weight: 600; cursor: pointer; background: var(--bg); color: var(--text); transition: all 0.15s; }
         .btn-export:hover { background: var(--accent); color: #fff; border-color: var(--accent); }
-
         /* ── Live badge ── */
         .live-badge { display: inline-flex; align-items: center; gap: 5px; padding: 3px 10px; border-radius: 12px; font-size: 0.72rem; font-weight: 600; background: #e8f5e9; color: #2e7d32; }
         .live-dot { width: 8px; height: 8px; border-radius: 50%; background: #2e7d32; animation: pulse 1.5s infinite; }
@@ -178,10 +139,16 @@
                 Configuraci&oacute;n
             </a>
         </div>
-        <div class="mascot-wrap">
-            <img src="{{ url_for('static', filename='logo.ico') }}" alt="Refrescar" class="nav-mascot" id="navMascot"
-                 onclick="this.classList.add('spin');setTimeout(function(){window.location.reload()},400)" title="">
-            <span class="mascot-tooltip">Click para refrescar</span>
+        <div class="nav-right">
+            <div class="mascot-wrap">
+                <img src="{{ url_for('static', filename='logo.ico') }}" alt="Refrescar" class="nav-mascot" id="navMascot"
+                     onclick="this.classList.add('spin');setTimeout(function(){window.location.reload()},400)" title="">
+                <span class="mascot-tooltip">Click para refrescar</span>
+            </div>
+            <a href="/logout" class="btn-logout">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
+                Salir
+            </a>
         </div>
     </nav>
 
@@ -641,6 +608,29 @@
     {% if selected %}
     loadLog('{{ selected }}');
     {% endif %}
+
+    // ── Skeleton on page navigation ──
+    document.querySelectorAll('.nav-link').forEach(function(link) {
+        link.addEventListener('click', function(e) {
+            if (link.classList.contains('active')) return;
+            link.classList.add('loading');
+            var c = document.querySelector('.container');
+            if (!c) return;
+            var rows = '';
+            for (var i = 0; i < 8; i++) {
+                rows += '<div class="sk-row">' +
+                    '<div class="sk-bar sk-cell" style="animation-delay:'+(i*80)+'ms"></div>' +
+                    '<div class="sk-bar sk-cell" style="animation-delay:'+(i*80+40)+'ms"></div>' +
+                    '<div class="sk-bar sk-cell" style="animation-delay:'+(i*80+80)+'ms"></div>' +
+                    '<div class="sk-bar sk-cell" style="animation-delay:'+(i*80+120)+'ms"></div>' +
+                    '<div class="sk-bar sk-cell" style="animation-delay:'+(i*80+160)+'ms"></div>' +
+                '</div>';
+            }
+            c.innerHTML = '<div class="skeleton-overlay">' +
+                '<div class="sk-stats"><div class="sk-bar sk-stat"></div><div class="sk-bar sk-stat" style="animation-delay:80ms"></div><div class="sk-bar sk-stat" style="animation-delay:160ms"></div></div>' +
+                '<div class="sk-bar sk-toolbar"></div>' + rows + '</div>';
+        });
+    });
     </script>
 </body>
 </html>

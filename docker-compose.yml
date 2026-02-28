@@ -1,0 +1,22 @@
+services:
+  otrs-bot:
+    build: .
+    container_name: otrs-bot
+    restart: unless-stopped
+    ports:
+      - "${WEB_PORT:-5050}:5050"
+    env_file:
+      - .env
+    volumes:
+      # Datos persistentes
+      - ./historico:/app/historico
+      - ./planner:/app/planner
+      # Configuración persistente
+      - ./settings.json:/app/settings.json
+      - ./daily_state.json:/app/daily_state.json
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:5050/"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s

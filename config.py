@@ -41,3 +41,8 @@ SMTP_CONFIG = {
     "user": os.environ.get("SMTP_USER", "").strip(),
     "password": os.environ.get("SMTP_PASSWORD", "").strip(),
 }
+
+# Autenticación web
+AUTH_USER = os.environ.get("AUTH_USER", "admin").strip()
+AUTH_PASSWORD = os.environ.get("AUTH_PASSWORD", "otrsbot2026").strip()
+SECRET_KEY = os.environ.get("SECRET_KEY", "change-me-in-production").strip()

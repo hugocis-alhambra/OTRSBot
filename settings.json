@@ -28,7 +28,15 @@
     "schedule_busy_penalty": 3
   },
   "holidays": [],
-  "vacations": {},
+  "vacations": {
+    "jorge.moreno@alhambrait.com": [
+      {
+        "start": "2026-03-02",
+        "end": "2026-03-06",
+        "label": "Vacaciones"
+      }
+    ]
+  },
   "schedule": {
     "excel_path": "planner/planner-2026.xlsx",
     "name_map": {

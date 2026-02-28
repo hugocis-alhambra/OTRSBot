@@ -8,9 +8,11 @@ import threading
 import time
 from datetime import datetime, timedelta
 
-from flask import Flask, render_template, request, jsonify, redirect, url_for, Response
+from functools import wraps
+
+from flask import Flask, render_template, request, jsonify, redirect, url_for, Response, session
 from db import get_new_tickets, assign_tickets, get_all_states, get_analyst_pending_tickets, get_analyst_resolved_today
-from config import N1_ANALYSTS, WEB_PORT, OTRS_API, FLASK_DEBUG, TEAMS_WEBHOOK_URL, TEAMS_MONITOR_URL, SMTP_CONFIG
+from config import N1_ANALYSTS, WEB_PORT, OTRS_API, FLASK_DEBUG, TEAMS_WEBHOOK_URL, TEAMS_MONITOR_URL, SMTP_CONFIG, AUTH_USER, AUTH_PASSWORD, SECRET_KEY
 from schedule import parse_schedule, auto_detect_names, HAS_OPENPYXL
 import requests as http_requests
 import smtplib
@@ -18,6 +20,55 @@ from email.mime.text import MIMEText
 from email.mime.multipart import MIMEMultipart
 
 app = Flask(__name__)
+app.secret_key = SECRET_KEY
+app.config["SESSION_COOKIE_HTTPONLY"] = True
+app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
+
+
+# ── Auth ──
+def require_login(f):
+    @wraps(f)
+    def decorated(*args, **kwargs):
+        if not session.get("authenticated"):
+            if request.is_json or request.path.startswith("/api/"):
+                return jsonify({"error": "No autorizado"}), 401
+            return redirect(url_for("login"))
+        return f(*args, **kwargs)
+    return decorated
+
+
+@app.before_request
+def check_auth():
+    """Protege todas las rutas excepto login y estáticos."""
+    open_paths = ("/login", "/static/")
+    if any(request.path.startswith(p) for p in open_paths):
+        return
+    if not session.get("authenticated"):
+        if request.is_json or request.path.startswith("/api/"):
+            return jsonify({"error": "No autorizado"}), 401
+        return redirect(url_for("login"))
+
+
+@app.route("/login", methods=["GET", "POST"])
+def login():
+    if request.method == "GET":
+        if session.get("authenticated"):
+            return redirect(url_for("index"))
+        return render_template("login.html", error=None)
+    username = request.form.get("username", "").strip()
+    password = request.form.get("password", "")
+    if username == AUTH_USER and password == AUTH_PASSWORD:
+        session["authenticated"] = True
+        session["user"] = username
+        session.permanent = True
+        return redirect(url_for("index"))
+    return render_template("login.html", error="Usuario o contraseña incorrectos")
+
+
+@app.route("/logout")
+def logout():
+    session.clear()
+    return redirect(url_for("login"))
 
 # ── Persistent config (analysts) ──
 CONFIG_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "settings.json")
