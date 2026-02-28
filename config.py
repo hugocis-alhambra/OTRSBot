@@ -42,6 +42,9 @@ SMTP_CONFIG = {
     "password": os.environ.get("SMTP_PASSWORD", "").strip(),
 }
 
+# VirusTotal
+VT_API_KEY = os.environ.get("VT_API_KEY", "").strip()
+
 # Autenticación web
 AUTH_USER = os.environ.get("AUTH_USER", "admin").strip()
 AUTH_PASSWORD = os.environ.get("AUTH_PASSWORD", "otrsbot2026").strip()

@@ -1,0 +1,1250 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>OTRS BOT - Espacio de Trabajo</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="icon" href="{{ url_for('static', filename='logo.ico') }}" type="image/x-icon">
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+    <style>
+        /* ── Workspace-specific styles ── */
+        .ws-hero {
+            display: flex; align-items: center; gap: 20px; flex-wrap: wrap;
+            padding: 20px 24px;
+        }
+        .ws-hero-left {
+            display: flex; align-items: center; gap: 14px; flex: 1; min-width: 280px;
+        }
+        .ws-hero-avatar {
+            width: 44px; height: 44px; border-radius: 50%; background: var(--accent);
+            color: #fff; display: flex; align-items: center; justify-content: center;
+            font-size: 1.1rem; font-weight: 700; flex-shrink: 0;
+        }
+        .ws-hero-info { line-height: 1.4; }
+        .ws-hero-name { font-size: 1.05rem; font-weight: 700; color: var(--text); }
+        .ws-hero-email { font-size: 0.8rem; color: var(--text-muted); }
+        .ws-hero-right {
+            display: flex; align-items: center; gap: 14px; flex-wrap: wrap;
+        }
+        .ws-hero select {
+            padding: 9px 16px; border: 1px solid var(--border); border-radius: 8px;
+            font-size: 0.88rem; background: var(--bg-card); color: var(--text);
+            font-family: inherit; min-width: 240px; cursor: pointer;
+            appearance: none; -webkit-appearance: none;
+            background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%236b6e7a' stroke-width='2'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E");
+            background-repeat: no-repeat; background-position: right 12px center;
+            padding-right: 36px;
+        }
+        .ws-hero select:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px rgba(191,141,7,0.12); }
+        .ws-filter-input {
+            padding: 9px 14px 9px 36px; border: 1px solid var(--border); border-radius: 8px;
+            font-size: 0.88rem; background: var(--bg-card); color: var(--text);
+            font-family: inherit; min-width: 220px;
+            background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%239b9da6' stroke-width='2'%3E%3Ccircle cx='11' cy='11' r='8'/%3E%3Cline x1='21' y1='21' x2='16.65' y2='16.65'/%3E%3C/svg%3E");
+            background-repeat: no-repeat; background-position: 12px center;
+        }
+        .ws-filter-input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px rgba(191,141,7,0.12); }
+        .ws-stat-pill {
+            display: inline-flex; align-items: center; gap: 6px;
+            padding: 6px 16px; border-radius: 20px; font-size: 0.85rem;
+            font-weight: 600; background: var(--accent); color: #fff;
+        }
+        .ws-btn {
+            padding: 8px 18px; border: none; border-radius: 8px; font-size: 0.85rem;
+            font-weight: 600; cursor: pointer; font-family: inherit;
+            transition: all 0.15s; display: inline-flex; align-items: center; gap: 6px;
+        }
+        .ws-btn-primary { background: var(--accent); color: #fff; }
+        .ws-btn-primary:hover { background: var(--accent-dark); }
+        .ws-btn-danger { background: #c62828; color: #fff; }
+        .ws-btn-danger:hover { background: #a01c1c; }
+        .ws-btn-secondary { background: var(--border); color: var(--text); }
+        .ws-btn-secondary:hover { background: var(--border-light); }
+        .ws-btn-sm { padding: 5px 12px; font-size: 0.8rem; }
+        .ws-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+
+        /* Ticket cards */
+        .ticket-card {
+            background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--radius);
+            padding: 18px 22px; margin-bottom: 12px; box-shadow: var(--shadow);
+            transition: border-color 0.15s;
+        }
+        .ticket-card:hover { border-color: var(--accent); }
+        .ticket-card-header {
+            display: flex; justify-content: space-between; align-items: flex-start;
+            margin-bottom: 10px; gap: 12px;
+        }
+        .ticket-card-title {
+            font-size: 0.95rem; font-weight: 600; color: var(--text); flex: 1;
+            word-break: break-word;
+        }
+        .ticket-card-meta {
+            font-size: 0.8rem; color: var(--text-light); display: flex; gap: 16px;
+            flex-wrap: wrap; margin-bottom: 10px;
+        }
+        .ticket-card-meta span { display: inline-flex; align-items: center; gap: 4px; }
+        .ticket-card-actions {
+            display: flex; gap: 8px; flex-wrap: wrap; align-items: center;
+        }
+        .ticket-badge {
+            display: inline-block; padding: 2px 10px; border-radius: 12px;
+            font-size: 0.75rem; font-weight: 600;
+        }
+        .badge-customer { background: var(--border-light); color: var(--primary); }
+        .badge-priority { background: #fef5e1; color: var(--accent-dark); }
+
+        /* Article panel (expandable) */
+        .article-panel {
+            background: #f9fafb; border: 1px solid var(--border-light);
+            border-radius: 8px; margin-top: 12px; overflow: hidden;
+            max-height: 0; transition: max-height 0.3s ease;
+        }
+        .article-panel.open { max-height: 4000px; }
+        .article-item {
+            padding: 12px 16px; border-bottom: 1px solid var(--border-light);
+            font-size: 0.85rem;
+        }
+        .article-item:last-child { border-bottom: none; }
+        .article-sender { font-weight: 600; margin-bottom: 4px; display: flex; justify-content: space-between; }
+        .article-sender .sender-tag {
+            font-size: 0.72rem; padding: 1px 8px; border-radius: 10px;
+            font-weight: 500;
+        }
+        .tag-customer { background: var(--border-light); color: var(--primary); }
+        .tag-agent { background: #f0efe8; color: var(--accent-dark); }
+        .tag-system { background: #ebedf0; color: var(--text-muted); }
+        .article-body {
+            white-space: pre-wrap; word-break: break-word; color: var(--text-light);
+            max-height: 300px; overflow-y: auto; font-size: 0.82rem;
+            line-height: 1.55; margin-top: 6px;
+        }
+
+        /* Stellar Cyber case card */
+        .stellar-card {
+            background: linear-gradient(135deg, #faf9f6 0%, #f5f3ef 100%);
+            border: 1px solid var(--border); border-radius: 10px;
+            padding: 16px 20px; margin-top: 8px;
+        }
+        .stellar-card-header {
+            display: flex; align-items: center; justify-content: space-between;
+            margin-bottom: 12px; gap: 10px; flex-wrap: wrap;
+        }
+        .stellar-case-type {
+            font-size: 0.92rem; font-weight: 700; color: var(--primary-dark);
+        }
+        .stellar-link {
+            display: inline-flex; align-items: center; gap: 5px;
+            padding: 4px 12px; border-radius: 16px; font-size: 0.78rem;
+            font-weight: 600; background: var(--primary); color: #fff;
+            text-decoration: none; transition: background 0.15s;
+        }
+        .stellar-link:hover { background: var(--primary-dark); }
+        .stellar-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+            gap: 8px 16px; margin-bottom: 10px;
+        }
+        .stellar-field { font-size: 0.8rem; }
+        .stellar-field-label { color: var(--text-muted); font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.3px; }
+        .stellar-field-value { color: var(--text); font-weight: 600; margin-top: 1px; }
+        .stellar-sev {
+            display: inline-block; padding: 1px 10px; border-radius: 10px;
+            font-size: 0.75rem; font-weight: 700;
+        }
+        .sev-critical { background: #ffcdd2; color: #b71c1c; }
+        .sev-high { background: #ffe0b2; color: #e65100; }
+        .sev-medium { background: #fff9c4; color: #f57f17; }
+        .sev-low { background: #f0efe8; color: var(--accent-dark); }
+        .stellar-obs {
+            margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--border);
+        }
+        .stellar-obs-title { font-size: 0.78rem; font-weight: 700; color: var(--primary-dark); margin-bottom: 6px; }
+        .stellar-obs-table {
+            width: 100%; font-size: 0.78rem; border-collapse: collapse;
+        }
+        .stellar-obs-table th {
+            text-align: left; color: var(--text-muted); font-weight: 500;
+            padding: 3px 8px 3px 0; border-bottom: 1px solid #ddd;
+        }
+        .stellar-obs-table td {
+            padding: 3px 8px 3px 0; color: var(--text); font-family: 'Consolas','Monaco',monospace;
+        }
+        .stellar-tags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+        .stellar-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: 0.72rem; font-weight: 500;
+            background: var(--border-light); color: var(--primary);
+        }
+        /* Injected badge in ticket card */
+        .badge-state {
+            background: var(--border-light); color: var(--primary);
+        }
+        .badge-stellar {
+            display: inline-flex; align-items: center; gap: 4px;
+            padding: 2px 10px; border-radius: 12px; font-size: 0.75rem;
+            font-weight: 600; background: var(--primary); color: #fff;
+            text-decoration: none; transition: background 0.15s;
+        }
+        .badge-stellar:hover { background: var(--primary-dark); }
+
+        /* Resolve modal */
+        .modal-overlay {
+            display: none; position: fixed; inset: 0; background: rgba(30,30,30,0.55);
+            backdrop-filter: blur(3px); -webkit-backdrop-filter: blur(3px);
+            z-index: 1000; justify-content: center; align-items: center;
+        }
+        .modal-overlay.open { display: flex; }
+        .modal-box {
+            background: var(--bg-card); border-radius: 16px; padding: 0;
+            width: 95%; max-width: 560px; box-shadow: 0 20px 60px rgba(0,0,0,0.25);
+            max-height: 90vh; overflow-y: auto; border: 1px solid var(--border-light);
+            animation: modalIn 0.2s ease-out;
+        }
+        @keyframes modalIn { from { opacity: 0; transform: scale(0.95) translateY(10px); } to { opacity: 1; transform: none; } }
+        .modal-header {
+            padding: 22px 26px 16px; border-bottom: 1px solid var(--border-light);
+            display: flex; align-items: center; justify-content: space-between;
+        }
+        .modal-header h3 {
+            margin: 0; font-size: 1rem; font-weight: 700; color: var(--text);
+            display: flex; align-items: center; gap: 10px;
+        }
+        .modal-header .ticket-badge {
+            background: var(--border-light); color: var(--primary); font-size: 0.78rem;
+            padding: 3px 10px; border-radius: 6px; font-weight: 600; font-family: 'SF Mono', Consolas, monospace;
+        }
+        .modal-close {
+            width: 30px; height: 30px; border-radius: 8px; border: none; background: none;
+            cursor: pointer; display: flex; align-items: center; justify-content: center;
+            color: var(--text-muted); transition: all 0.15s;
+        }
+        .modal-close:hover { background: var(--border-light); color: var(--text); }
+        .modal-body { padding: 20px 26px 24px; }
+        .modal-body label {
+            font-size: 0.78rem; font-weight: 600; display: block; margin-bottom: 6px;
+            color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.5px;
+        }
+        .modal-body .field-group { margin-bottom: 18px; }
+        .modal-textarea-wrap {
+            position: relative; border: 1px solid var(--border); border-radius: 10px;
+            overflow: hidden; transition: border-color 0.15s;
+        }
+        .modal-textarea-wrap:focus-within { border-color: var(--accent); }
+        .modal-textarea-wrap textarea {
+            width: 100%; min-height: 90px; border: none; padding: 14px 14px 36px;
+            font-size: 0.88rem; font-family: inherit; resize: vertical;
+            line-height: 1.65; outline: none; background: transparent;
+        }
+        .modal-textarea-actions {
+            position: absolute; bottom: 6px; right: 6px; display: flex; gap: 4px;
+        }
+        .textarea-action-btn {
+            width: 28px; height: 28px; border-radius: 6px; border: none;
+            background: var(--border-light); cursor: pointer; display: flex;
+            align-items: center; justify-content: center; color: var(--text-muted);
+            transition: all 0.15s; font-size: 0.7rem;
+        }
+        .textarea-action-btn:hover { background: var(--primary); color: #fff; }
+        .textarea-action-btn.copied { background: #2e7d32; color: #fff; }
+        .modal-footer {
+            padding: 16px 26px; border-top: 1px solid var(--border-light);
+            display: flex; align-items: center; justify-content: space-between; gap: 10px;
+        }
+        .modal-footer-left { display: flex; align-items: center; gap: 8px; }
+        .modal-footer-right { display: flex; gap: 10px; }
+
+        /* Template chips */
+        .template-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+        .template-chip {
+            padding: 7px 14px; border: 1.5px solid var(--border); border-radius: 10px;
+            font-size: 0.78rem; cursor: pointer; background: var(--bg); color: var(--text);
+            transition: all 0.15s; font-family: inherit; font-weight: 500;
+        }
+        .template-chip:hover { border-color: var(--accent); background: #fef9e7; }
+        .template-chip.active { border-color: var(--accent); background: var(--accent); color: #fff; font-weight: 600; }
+
+        /* VT results */
+        .vt-result {
+            display: inline-flex; align-items: center; gap: 6px;
+            padding: 3px 10px; border-radius: 12px; font-size: 0.78rem; font-weight: 600;
+        }
+        .vt-clean { background: #e8f5e9; color: #2e7d32; }
+        .vt-reported { background: #fff3e0; color: #e65100; }
+        .vt-malicious { background: #ffebee; color: #c62828; }
+        .vt-loading { background: var(--border-light); color: var(--text-muted); }
+
+        /* IP tags */
+        .ip-tag {
+            display: inline-flex; align-items: center; gap: 4px;
+            padding: 2px 10px; border-radius: 12px; font-size: 0.78rem;
+            background: var(--border-light); color: var(--primary); cursor: pointer;
+            transition: all 0.15s; border: 1px solid transparent;
+        }
+        .ip-tag:hover { border-color: var(--primary); }
+
+        /* Toast notifications */
+        .ws-toast {
+            position: fixed; bottom: 24px; right: 24px; z-index: 2000;
+            padding: 12px 22px; border-radius: 10px; color: #fff;
+            font-size: 0.88rem; font-weight: 500; box-shadow: var(--shadow-lg);
+            transform: translateY(80px); opacity: 0; transition: all 0.3s;
+        }
+        .ws-toast.show { transform: translateY(0); opacity: 1; }
+        .ws-toast-ok { background: #2e7d32; }
+        .ws-toast-err { background: #c62828; }
+
+        /* Denials stepper */
+        .denials-stepper {
+            display: inline-flex; align-items: center; gap: 0;
+            border: 1px solid var(--border); border-radius: 10px; overflow: hidden;
+            background: var(--bg);
+        }
+        .denials-stepper button {
+            width: 34px; height: 34px; border: none; background: var(--border-light);
+            cursor: pointer; font-size: 1rem; font-weight: 600; color: var(--primary);
+            display: flex; align-items: center; justify-content: center; transition: all 0.12s;
+        }
+        .denials-stepper button:hover { background: var(--primary); color: #fff; }
+        .denials-stepper button:active { transform: scale(0.92); }
+        .denials-input {
+            width: 52px; padding: 6px 4px; border: none; border-left: 1px solid var(--border);
+            border-right: 1px solid var(--border); text-align: center; font-size: 0.9rem;
+            font-family: inherit; font-weight: 700; background: #fff; outline: none;
+            -moz-appearance: textfield;
+        }
+        .denials-input::-webkit-inner-spin-button,
+        .denials-input::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+
+        .ws-empty {
+            text-align: center; padding: 60px 20px; color: var(--text-muted);
+        }
+        .ws-empty svg { margin-bottom: 12px; }
+
+        /* Skeleton loading */
+        @keyframes skeleton-pulse {
+            0% { background-position: 200% 0; }
+            100% { background-position: -200% 0; }
+        }
+        .skeleton {
+            background: linear-gradient(90deg, var(--border-light) 25%, #e8e9ec 50%, var(--border-light) 75%);
+            background-size: 200% 100%;
+            animation: skeleton-pulse 1.5s ease-in-out infinite;
+            border-radius: 6px;
+        }
+        .skeleton-card {
+            background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--radius);
+            padding: 18px 22px; margin-bottom: 12px; box-shadow: var(--shadow);
+        }
+        .skeleton-line { height: 14px; margin-bottom: 10px; }
+        .skeleton-line.w90 { width: 90%; }
+        .skeleton-line.w65 { width: 65%; }
+        .skeleton-line.w40 { width: 40%; }
+        .skeleton-line.w30 { width: 30%; }
+        .skeleton-actions { display: flex; gap: 8px; margin-top: 12px; }
+        .skeleton-btn { width: 100px; height: 30px; border-radius: 8px; }
+        .skeleton-group-bar {
+            height: 42px; border-radius: 8px; margin-bottom: 14px;
+        }
+
+        /* Ticket groups */
+        .ticket-group { margin-bottom: 18px; }
+        .ticket-group-header {
+            display: flex; align-items: center; gap: 10px;
+            padding: 10px 16px; cursor: pointer;
+            font-size: 0.88rem; font-weight: 600; color: var(--text);
+            border-radius: 8px; background: var(--bg);
+            border: 1px solid var(--border-light);
+            transition: background 0.15s;
+            user-select: none;
+        }
+        .ticket-group-header:hover { background: var(--bg-card); border-color: var(--accent); }
+        .ticket-group-header .group-chevron { transition: transform 0.2s; flex-shrink: 0; }
+        .ticket-group-header.collapsed .group-chevron { transform: rotate(-90deg); }
+        .ticket-group-count {
+            background: var(--accent); color: #fff; font-size: 0.72rem;
+            padding: 2px 10px; border-radius: 12px; font-weight: 600;
+        }
+        .ticket-group-title { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .ticket-group-body { margin-top: 8px; }
+        .ticket-group-body.collapsed { display: none; }
+    </style>
+</head>
+<body>
+    <!-- Header -->
+    <div class="header">
+        <div class="header-left">
+            <img src="{{ url_for('static', filename='logo.png') }}" alt="Logo" class="header-logo">
+            <h1>OTRS BOT &mdash; Asignador de Tickets</h1>
+        </div>
+    </div>
+
+    <!-- Navbar -->
+    <nav class="navbar">
+        <div class="nav-links">
+            <a href="/" class="nav-link">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/></svg>
+                Asignar Tickets
+            </a>
+            <a href="/analysts" class="nav-link">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+                Panel Analistas
+            </a>
+            <a href="/workspace" class="nav-link active">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
+                Workspace
+            </a>
+            <a href="/historico" class="nav-link">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/></svg>
+                Hist&oacute;rico
+            </a>
+            <a href="/settings" class="nav-link">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+                Configuraci&oacute;n
+            </a>
+        </div>
+        <div class="nav-right">
+            <div class="mascot-wrap">
+                <img src="{{ url_for('static', filename='logo.ico') }}" alt="Refrescar" class="nav-mascot" id="navMascot"
+                     onclick="this.classList.add('spin');setTimeout(function(){window.location.reload()},400)" title="">
+                <span class="mascot-tooltip">Click para refrescar</span>
+            </div>
+            <a href="/logout" class="btn-logout">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
+                Salir
+            </a>
+        </div>
+    </nav>
+
+    <div class="container">
+        {% if error %}
+        <div class="error-box">{{ error }}</div>
+        {% endif %}
+
+        <!-- Toolbar: select analyst + filter -->
+        <div class="section-card" style="margin-bottom: 18px;">
+            <div class="ws-hero">
+                <div class="ws-hero-left">
+                    {% if selected %}
+                    <div class="ws-hero-avatar">{{ selected.split('@')[0].split('.')[0][0]|upper }}{{ selected.split('@')[0].split('.')[-1][0]|upper }}</div>
+                    <div class="ws-hero-info">
+                        <div class="ws-hero-name">{{ selected.split('@')[0] | replace('.', ' ') | title }}</div>
+                        <div class="ws-hero-email">{{ selected }}</div>
+                    </div>
+                    {% else %}
+                    <div class="ws-hero-avatar" style="background:var(--text-muted);">?</div>
+                    <div class="ws-hero-info">
+                        <div class="ws-hero-name">Selecciona un analista</div>
+                        <div class="ws-hero-email">Elige del desplegable para ver sus tickets</div>
+                    </div>
+                    {% endif %}
+                </div>
+                <div class="ws-hero-right">
+                    <form method="get" action="/workspace" style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;">
+                        <select name="analyst" onchange="this.form.submit()">
+                            <option value="">Cambiar analista&hellip;</option>
+                            {% for a in all_analysts %}
+                            <option value="{{ a }}" {% if a == selected %}selected{% endif %}>{{ a.split('@')[0] | replace('.', ' ') | title }}</option>
+                            {% endfor %}
+                        </select>
+                    </form>
+                    {% if selected and tickets %}
+                    <input type="text" class="ws-filter-input" id="filterInput" placeholder="Buscar ticket&hellip;" oninput="filterTickets()">
+                    <span class="ws-stat-pill">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+                        <span id="ticketCount">{{ tickets|length }}</span> pendientes
+                    </span>
+                    {% endif %}
+                </div>
+            </div>
+        </div>
+
+        {% if not selected %}
+        <div class="ws-empty" id="wsEmpty">
+            <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="var(--text-muted)" stroke-width="1.5"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
+            <p>Selecciona un analista para ver sus tickets pendientes</p>
+        </div>
+        {% elif tickets|length == 0 %}
+        <div class="ws-empty" id="wsEmpty">
+            <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="#2e7d32" stroke-width="1.5"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>
+            <p>No hay tickets pendientes para este analista &mdash; &iexcl;todo limpio!</p>
+        </div>
+        {% else %}
+        <!-- Ticket list (grouped by title) -->
+        <div id="ticketList">
+            {% for group in tickets|sort(attribute='title')|groupby('title') %}
+            <div class="ticket-group">
+                <div class="ticket-group-header" onclick="toggleGroup(this)">
+                    <svg class="group-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"/></svg>
+                    <span class="ticket-group-title">{{ group.grouper }}</span>
+                    <span class="ticket-group-count">{{ group.list|length }}</span>
+                </div>
+                <div class="ticket-group-body">
+                    {% for t in group.list %}
+                    <div class="ticket-card" data-ticket-id="{{ t.ticket_id }}"
+                         data-search="{{ t.ticket_number }} {{ t.title|lower }} {{ t.customer_name|lower }}">
+                        <div class="ticket-card-header">
+                            <div class="ticket-card-title">
+                                <a href="https://otrs.alhambra-eidos.es/otrs/index.pl?Action=AgentTicketZoom;TicketID={{ t.ticket_id }}"
+                                   target="_blank" rel="noopener" style="color:var(--accent);text-decoration:none;">#{{ t.ticket_number }}</a>
+                                &mdash; {{ t.title }}
+                            </div>
+                            <div>
+                                <span class="ticket-badge badge-priority">{{ t.priority }}</span>
+                            </div>
+                        </div>
+                        <div class="ticket-card-meta">
+                            <span class="ticket-badge badge-customer">{{ t.customer_name }}</span>
+                            <span>
+                                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+                                {{ t.create_time.strftime('%d/%m %H:%M') if t.create_time else '—' }}
+                            </span>
+                            <span class="ticket-badge badge-state">{{ t.state }}</span>
+                            <a href="https://otrs.alhambra-eidos.es/otrs/index.pl?Action=AgentTicketZoom;TicketID={{ t.ticket_id }}" target="_blank" rel="noopener" class="badge-stellar" style="background:var(--accent);"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>OTRS</a>
+                            <span id="stellar-badge-{{ t.ticket_id }}"></span>
+                        </div>
+                        <div class="ticket-card-actions">
+                            <button class="ws-btn ws-btn-secondary ws-btn-sm" onclick="toggleArticles({{ t.ticket_id }})">
+                                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+                                Ver correos
+                            </button>
+                            {% if vt_available %}
+                            <button class="ws-btn ws-btn-secondary ws-btn-sm" onclick="analyzeFirewall({{ t.ticket_id }})">
+                                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+                                Analizar IPs
+                            </button>
+                            {% endif %}
+                            <button class="ws-btn ws-btn-primary ws-btn-sm" onclick="openResolveModal({{ t.ticket_id }}, '{{ t.ticket_number }}', '{{ t.title|e }}')">
+                                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20 6 9 17 4 12"/></svg>
+                                Resolver
+                            </button>
+                        </div>
+                        <!-- Articles container (hidden by default) -->
+                        <div class="article-panel" id="articles-{{ t.ticket_id }}"></div>
+                        <!-- VT analysis results -->
+                        <div id="vt-results-{{ t.ticket_id }}" style="margin-top:10px;"></div>
+                    </div>
+                    {% endfor %}
+                </div>
+            </div>
+            {% endfor %}
+        </div>
+        {% endif %}
+
+        <!-- Skeleton loader (shown during loading) -->
+        <div id="skeletonLoader" style="display:none;">
+            <div class="skeleton-group-bar skeleton"></div>
+            <div class="skeleton-card"><div class="skeleton skeleton-line w90"></div><div class="skeleton skeleton-line w65"></div><div class="skeleton skeleton-line w40"></div><div class="skeleton-actions"><div class="skeleton skeleton-btn"></div><div class="skeleton skeleton-btn"></div><div class="skeleton skeleton-btn"></div></div></div>
+            <div class="skeleton-card"><div class="skeleton skeleton-line w90"></div><div class="skeleton skeleton-line w65"></div><div class="skeleton skeleton-line w30"></div><div class="skeleton-actions"><div class="skeleton skeleton-btn"></div><div class="skeleton skeleton-btn"></div></div></div>
+            <div class="skeleton-group-bar skeleton"></div>
+            <div class="skeleton-card"><div class="skeleton skeleton-line w65"></div><div class="skeleton skeleton-line w40"></div><div class="skeleton skeleton-line w90"></div><div class="skeleton-actions"><div class="skeleton skeleton-btn"></div><div class="skeleton skeleton-btn"></div><div class="skeleton skeleton-btn"></div></div></div>
+            <div class="skeleton-card"><div class="skeleton skeleton-line w90"></div><div class="skeleton skeleton-line w30"></div><div class="skeleton skeleton-line w65"></div><div class="skeleton-actions"><div class="skeleton skeleton-btn"></div><div class="skeleton skeleton-btn"></div></div></div>
+            <div class="skeleton-group-bar skeleton"></div>
+            <div class="skeleton-card"><div class="skeleton skeleton-line w40"></div><div class="skeleton skeleton-line w90"></div><div class="skeleton skeleton-line w65"></div><div class="skeleton-actions"><div class="skeleton skeleton-btn"></div><div class="skeleton skeleton-btn"></div><div class="skeleton skeleton-btn"></div></div></div>
+        </div>
+    </div>
+
+    <!-- Resolve Modal -->
+    <div class="modal-overlay" id="resolveModal">
+        <div class="modal-box">
+            <div class="modal-header">
+                <h3>
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" stroke-width="2.5"><polyline points="20 6 9 17 4 12"/></svg>
+                    Resolver ticket
+                    <span class="ticket-badge" id="modalTicketNum"></span>
+                </h3>
+                <button class="modal-close" onclick="closeResolveModal()" title="Cerrar">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                </button>
+            </div>
+            <div class="modal-body">
+                <div class="field-group">
+                    <label>Plantilla</label>
+                    <div class="template-chips">
+                        <button type="button" class="template-chip" onclick="useTemplate('fw_clean')">FW Denial &mdash; IP limpia</button>
+                        <button type="button" class="template-chip" onclick="useTemplate('fw_reported')">FW Denial &mdash; IP reportada</button>
+                        <button type="button" class="template-chip" onclick="useTemplate('custom')">Personalizada</button>
+                    </div>
+                </div>
+                <div class="field-group" id="denialsGroup" style="display:none;">
+                    <label>Conexiones denegadas</label>
+                    <div class="denials-stepper">
+                        <button type="button" onclick="stepDenials(-1)">&minus;</button>
+                        <input type="number" class="denials-input" id="denialsCount" value="1" min="1" oninput="updateTemplateText()">
+                        <button type="button" onclick="stepDenials(1)">+</button>
+                    </div>
+                </div>
+                <div class="field-group">
+                    <label>Nota de resoluci&oacute;n</label>
+                    <div class="modal-textarea-wrap">
+                        <textarea id="resolveNote" placeholder="Escribe la nota de resoluci&oacute;n..."></textarea>
+                        <div class="modal-textarea-actions">
+                            <button type="button" class="textarea-action-btn" onclick="copyResolveNote()" title="Copiar texto">
+                                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <div class="modal-footer-left">
+                    <label style="margin:0;font-size:0.8rem;font-weight:500;display:flex;align-items:center;gap:6px;color:var(--text);text-transform:none;letter-spacing:0;cursor:pointer;">
+                        <input type="checkbox" id="chkResolve" checked style="accent-color:var(--accent);width:15px;height:15px;">
+                        Descartar + Junk
+                    </label>
+                </div>
+                <div class="modal-footer-right">
+                    <button class="ws-btn ws-btn-secondary" onclick="closeResolveModal()">Cancelar</button>
+                    <button class="ws-btn ws-btn-danger" id="btnResolve" onclick="doResolve()">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20 6 9 17 4 12"/></svg>
+                        Resolver
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Toast -->
+    <div class="ws-toast" id="wsToast"></div>
+
+    <script>
+    // ── State ──
+    let currentResolveTicketId = null;
+    let currentResolveTicketNum = null;
+    let currentResolveTitle = null;
+    let currentTemplate = null;
+    const articlesCache = {};  // {ticketId: [articles]}
+
+    // ── Filter tickets (group-aware) ──
+    function filterTickets() {
+        const q = document.getElementById('filterInput').value.toLowerCase();
+        const groups = document.querySelectorAll('.ticket-group');
+        let visible = 0;
+        groups.forEach(g => {
+            const cards = g.querySelectorAll('.ticket-card');
+            let groupVisible = 0;
+            cards.forEach(c => {
+                const match = c.dataset.search.includes(q);
+                c.style.display = match ? '' : 'none';
+                if (match) { visible++; groupVisible++; }
+            });
+            g.style.display = groupVisible > 0 ? '' : 'none';
+            const badge = g.querySelector('.ticket-group-count');
+            if (badge) badge.textContent = groupVisible;
+        });
+        document.getElementById('ticketCount').textContent = visible;
+    }
+
+    // ── Toggle ticket group ──
+    function toggleGroup(header) {
+        header.classList.toggle('collapsed');
+        header.nextElementSibling.classList.toggle('collapsed');
+    }
+
+    // ── Toggle articles panel ──
+    function toggleArticles(ticketId) {
+        const panel = document.getElementById('articles-' + ticketId);
+        if (panel.classList.contains('open')) {
+            panel.classList.remove('open');
+            return;
+        }
+        // Load articles if not cached
+        if (articlesCache[ticketId]) {
+            renderArticles(ticketId, articlesCache[ticketId]);
+            panel.classList.add('open');
+            return;
+        }
+        panel.innerHTML = '<div style="padding:16px;color:var(--text-muted);font-size:0.85rem;">Cargando art&iacute;culos...</div>';
+        panel.classList.add('open');
+        fetch('/api/workspace/ticket/' + ticketId + '/articles')
+            .then(r => r.json())
+            .then(data => {
+                if (data.error) { panel.innerHTML = '<div style="padding:16px;color:#c62828;">' + escHtml(data.error) + '</div>'; return; }
+                articlesCache[ticketId] = data.articles;
+                renderArticles(ticketId, data.articles);
+            })
+            .catch(e => { panel.innerHTML = '<div style="padding:16px;color:#c62828;">Error: ' + escHtml(String(e)) + '</div>'; });
+    }
+
+    function parseStellarBody(body) {
+        // Detect SOC OneseQ notification emails
+        if (!body || !body.includes('SOC OneseQ') || !body.includes('case for investigation')) return null;
+        const r = {};
+        // Case type (line after "analyst team.")
+        const caseMatch = body.match(/analyst team\.\s*\n\s*\n(.+?)\n/);
+        r.caseType = caseMatch ? caseMatch[1].trim() : '';
+        // Stellar link
+        const linkMatch = body.match(/(https:\/\/oneseq\.stellarcyber\.cloud\/[^\s]+)/);
+        r.stellarLink = linkMatch ? linkMatch[1].trim() : '';
+        // Key-value fields
+        const fields = ['Case Status','Number of related alerts','Severity','Score',
+                        'Start datetime','End datetime','Tenant Group','Resolution'];
+        r.fields = {};
+        fields.forEach(f => {
+            const re = new RegExp(f + '\\s+(.+?)\\s*\\n', 'i');
+            const m = body.match(re);
+            if (m) r.fields[f] = m[1].trim();
+        });
+        // Kill Chain, Tactics, Techniques (bullet lists)
+        const listFields = ['Kill Chain Stages','Tactics','Techniques'];
+        r.lists = {};
+        listFields.forEach(f => {
+            const re = new RegExp(f + '\\s+([\\s\\S]*?)(?=\\n(?:' + listFields.concat(['OBSERVABLES','COMMENTS']).join('|') + ')|$)', 'i');
+            const m = body.match(re);
+            if (m) {
+                r.lists[f] = m[1].replace(/[•●]/g,'').split('\n').map(s=>s.trim()).filter(Boolean);
+            }
+        });
+        // Observables - HOST section
+        r.hosts = [];
+        const hostMatch = body.match(/HOST\s*\n\s*ip\s+hostname\s+value\s*\n([\s\S]*?)(?=\nUSER|\nCOMMENTS|\nYours)/i);
+        if (hostMatch) {
+            hostMatch[1].split('\n').forEach(line => {
+                const parts = line.trim().split(/\s+/);
+                if (parts.length >= 1 && parts[0]) r.hosts.push({ip: parts[0], hostname: parts[1] || parts[0]});
+            });
+        }
+        // Observables - USER section
+        r.users = [];
+        const userMatch = body.match(/USER\s*\n\s*username\s+value\s*\n([\s\S]*?)(?=\nCOMMENTS|\nYours)/i);
+        if (userMatch) {
+            userMatch[1].split('\n').forEach(line => {
+                const u = line.trim().split(/\s+/)[0];
+                if (u) r.users.push(u);
+            });
+        }
+        return r;
+    }
+
+    function renderStellarCard(parsed) {
+        const sev = (parsed.fields['Severity'] || '').toLowerCase();
+        const sevClass = sev === 'critical' ? 'sev-critical' : sev === 'high' ? 'sev-high' : sev === 'medium' ? 'sev-medium' : 'sev-low';
+        let html = '<div class="stellar-card">';
+        // Header
+        html += '<div class="stellar-card-header">';
+        html += '<span class="stellar-case-type">' + escHtml(parsed.caseType) + '</span>';
+        if (parsed.stellarLink) {
+            html += '<a href="' + escHtml(parsed.stellarLink) + '" target="_blank" rel="noopener" class="stellar-link">' +
+                '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>' +
+                'Abrir en Stellar Cyber</a>';
+        }
+        html += '</div>';
+        // Grid of fields
+        html += '<div class="stellar-grid">';
+        if (parsed.fields['Severity']) {
+            html += '<div class="stellar-field"><div class="stellar-field-label">Severity</div><div class="stellar-field-value"><span class="stellar-sev ' + sevClass + '">' + escHtml(parsed.fields['Severity']) + '</span></div></div>';
+        }
+        if (parsed.fields['Score']) {
+            html += '<div class="stellar-field"><div class="stellar-field-label">Score</div><div class="stellar-field-value">' + escHtml(parsed.fields['Score']) + '</div></div>';
+        }
+        if (parsed.fields['Case Status']) {
+            html += '<div class="stellar-field"><div class="stellar-field-label">Case Status</div><div class="stellar-field-value">' + escHtml(parsed.fields['Case Status']) + '</div></div>';
+        }
+        if (parsed.fields['Number of related alerts']) {
+            html += '<div class="stellar-field"><div class="stellar-field-label">Alertas</div><div class="stellar-field-value">' + escHtml(parsed.fields['Number of related alerts']) + '</div></div>';
+        }
+        if (parsed.fields['Start datetime']) {
+            html += '<div class="stellar-field"><div class="stellar-field-label">Inicio</div><div class="stellar-field-value">' + escHtml(parsed.fields['Start datetime']) + '</div></div>';
+        }
+        if (parsed.fields['End datetime']) {
+            html += '<div class="stellar-field"><div class="stellar-field-label">Fin</div><div class="stellar-field-value">' + escHtml(parsed.fields['End datetime']) + '</div></div>';
+        }
+        html += '</div>';
+        // Tags: Tactics, Techniques, Kill Chain
+        const allTags = [];
+        Object.entries(parsed.lists).forEach(([label, items]) => {
+            items.forEach(i => allTags.push(label.replace('Kill Chain Stages','Kill Chain') + ': ' + i));
+        });
+        if (allTags.length) {
+            html += '<div class="stellar-tags">';
+            allTags.forEach(t => { html += '<span class="stellar-tag">' + escHtml(t) + '</span>'; });
+            html += '</div>';
+        }
+        // Observables
+        if (parsed.hosts.length || parsed.users.length) {
+            html += '<div class="stellar-obs">';
+            if (parsed.hosts.length) {
+                html += '<div class="stellar-obs-title">Hosts</div>';
+                html += '<table class="stellar-obs-table"><tr><th>IP</th><th>Hostname</th></tr>';
+                parsed.hosts.forEach(h => {
+                    html += '<tr><td>' + escHtml(h.ip) + '</td><td>' + escHtml(h.hostname) + '</td></tr>';
+                });
+                html += '</table>';
+            }
+            if (parsed.users.length) {
+                html += '<div class="stellar-obs-title" style="margin-top:8px;">Usuarios</div>';
+                parsed.users.forEach(u => {
+                    html += '<span class="stellar-tag">' + escHtml(u) + '</span> ';
+                });
+            }
+            html += '</div>';
+        }
+        html += '</div>';
+        return html;
+    }
+
+    function injectStellarBadge(ticketId, articles) {
+        const badge = document.getElementById('stellar-badge-' + ticketId);
+        if (!badge || badge.dataset.done) return;
+        for (const a of articles) {
+            const parsed = parseStellarBody(a.body);
+            if (parsed && parsed.stellarLink) {
+                badge.innerHTML = '<a href="' + escHtml(parsed.stellarLink) + '" target="_blank" rel="noopener" class="badge-stellar">' +
+                    '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>' +
+                    'Stellar</a>';
+                badge.dataset.done = '1';
+                return;
+            }
+        }
+    }
+
+    function renderArticles(ticketId, articles) {
+        const panel = document.getElementById('articles-' + ticketId);
+        if (!articles.length) { panel.innerHTML = '<div style="padding:16px;color:var(--text-muted);">Sin art&iacute;culos.</div>'; return; }
+        // Inject Stellar badge into ticket card
+        injectStellarBadge(ticketId, articles);
+        let html = '';
+        articles.forEach(a => {
+            const tagClass = a.sender_type === 'customer' ? 'tag-customer' : a.sender_type === 'agent' ? 'tag-agent' : 'tag-system';
+            const tagLabel = a.sender_type === 'customer' ? 'Cliente' : a.sender_type === 'agent' ? 'Agente' : 'Sistema';
+            // Check if this is a Stellar Cyber SOC notification
+            const parsed = parseStellarBody(a.body);
+            html += '<div class="article-item">';
+            html += '<div class="article-sender">' +
+                    '<span>' + escHtml(a.from || a.sender_type) + '</span>' +
+                    '<span class="sender-tag ' + tagClass + '">' + tagLabel + ' &middot; ' + escHtml(a.created) + '</span>' +
+                '</div>';
+            html += '<div style="font-weight:500;font-size:0.82rem;margin-bottom:4px;">' + escHtml(a.subject) + '</div>';
+            if (parsed) {
+                html += renderStellarCard(parsed);
+            } else {
+                html += '<div class="article-body">' + escHtml(a.body) + '</div>';
+            }
+            html += '</div>';
+        });
+        panel.innerHTML = html;
+    }
+
+    // ── Analyze Firewall Denial IPs ──
+    function analyzeFirewall(ticketId) {
+        const container = document.getElementById('vt-results-' + ticketId);
+        // First, ensure we have articles loaded
+        const doAnalysis = (articles) => {
+            // Find article that contains a Firewall Denial notification (any sender type)
+            let body = '';
+            for (const a of articles) {
+                if (a.body && a.body.includes('External Firewall Denial')) {
+                    body = a.body;
+                    break;
+                }
+            }
+            if (!body) {
+                container.innerHTML = '<div style="color:var(--text-muted);font-size:0.82rem;padding:4px 0;">No se detect&oacute; un correo de External Firewall Denial en este ticket.</div>';
+                return;
+            }
+            // Extract IPs from OBSERVABLES section
+            const ips = extractIPsFromBody(body);
+            if (!ips.length) {
+                container.innerHTML = '<div style="color:var(--text-muted);font-size:0.82rem;">No se encontraron IPs en el cuerpo del correo.</div>';
+                return;
+            }
+            // Show loading state
+            let html = '<div style="font-size:0.82rem;font-weight:600;margin-bottom:8px;">An&aacute;lisis VirusTotal:</div>';
+            ips.forEach(ip => {
+                html += '<span class="ip-tag" id="vt-ip-' + ticketId + '-' + ip.replace(/\./g, '_') + '">' +
+                    '<span class="vt-result vt-loading">&#8987;</span> ' + escHtml(ip) + '</span> ';
+            });
+            container.innerHTML = html;
+            // Query VT for each IP
+            ips.forEach(ip => {
+                const elId = 'vt-ip-' + ticketId + '-' + ip.replace(/\./g, '_');
+                fetch('/api/workspace/virustotal/' + encodeURIComponent(ip))
+                    .then(r => r.json())
+                    .then(data => {
+                        const el = document.getElementById(elId);
+                        if (!el) return;
+                        if (data.error) {
+                            el.innerHTML = '<span class="vt-result vt-reported">&#9888;</span> ' + escHtml(ip) + ' <span style="font-size:0.72rem;color:#c62828;">' + escHtml(data.error) + '</span>';
+                            return;
+                        }
+                        let cls = 'vt-clean', icon = '&#10004;', label = 'Limpia';
+                        if (data.malicious > 0) { cls = 'vt-malicious'; icon = '&#10060;'; label = data.malicious + ' mal.'; }
+                        else if (data.reported) { cls = 'vt-reported'; icon = '&#9888;'; label = 'Ligeramente reportada'; }
+                        el.innerHTML = '<span class="vt-result ' + cls + '">' + icon + ' ' + label + '</span> ' + escHtml(ip) +
+                            (data.country ? ' <span style="font-size:0.72rem;color:var(--text-muted);">(' + escHtml(data.country) + ')</span>' : '') +
+                            (data.as_owner ? ' <span style="font-size:0.72rem;color:var(--text-muted);">' + escHtml(data.as_owner) + '</span>' : '');
+                        // Store VT result for template generation
+                        el.dataset.reported = data.reported ? '1' : '0';
+                        el.dataset.malicious = data.malicious;
+                    })
+                    .catch(() => {
+                        const el = document.getElementById(elId);
+                        if (el) el.innerHTML = '<span class="vt-result vt-reported">&#9888;</span> ' + escHtml(ip) + ' (error)';
+                    });
+            });
+        };
+
+        if (articlesCache[ticketId]) {
+            doAnalysis(articlesCache[ticketId]);
+        } else {
+            container.innerHTML = '<div style="color:var(--text-muted);font-size:0.82rem;">Cargando art&iacute;culos...</div>';
+            fetch('/api/workspace/ticket/' + ticketId + '/articles')
+                .then(r => r.json())
+                .then(data => {
+                    if (data.error) { container.innerHTML = '<div style="color:#c62828;font-size:0.82rem;">' + escHtml(data.error) + '</div>'; return; }
+                    articlesCache[ticketId] = data.articles;
+                    doAnalysis(data.articles);
+                });
+        }
+    }
+
+    function extractIPsFromBody(body) {
+        // Look for IPs in the OBSERVABLES / HOST section
+        const ipRegex = /\b(?:(?:25[0-5]|2[0-4]\d|[01]?\d\d?)\.){3}(?:25[0-5]|2[0-4]\d|[01]?\d\d?)\b/g;
+        const matches = body.match(ipRegex);
+        if (!matches) return [];
+        // Deduplicate and exclude common private ranges (10.x, 192.168.x, 172.16-31.x)
+        const seen = new Set();
+        const result = [];
+        matches.forEach(ip => {
+            if (seen.has(ip)) return;
+            seen.add(ip);
+            // Skip private IPs
+            if (ip.startsWith('10.') || ip.startsWith('192.168.') || ip.startsWith('127.')) return;
+            const parts = ip.split('.');
+            const b = parseInt(parts[1]);
+            if (ip.startsWith('172.') && b >= 16 && b <= 31) return;
+            result.push(ip);
+        });
+        return result;
+    }
+
+    // ── Resolve Modal ──
+    function openResolveModal(ticketId, ticketNum, title) {
+        currentResolveTicketId = ticketId;
+        currentResolveTicketNum = ticketNum;
+        currentResolveTitle = title;
+        document.getElementById('modalTicketNum').textContent = '#' + ticketNum;
+        document.getElementById('resolveNote').value = '';
+        currentTemplate = null;
+        document.querySelectorAll('.template-chip').forEach(c => c.classList.remove('active'));
+        document.getElementById('denialsGroup').style.display = 'none';
+        document.getElementById('resolveModal').classList.add('open');
+
+        // Check if VT was analyzed for this ticket to auto-populate
+        const vtContainer = document.getElementById('vt-results-' + ticketId);
+        if (vtContainer) {
+            const vtTags = vtContainer.querySelectorAll('.ip-tag');
+            let anyReported = false;
+            vtTags.forEach(tag => {
+                if (tag.dataset.reported === '1') anyReported = true;
+            });
+            // Auto-suggest template based on VT results
+            if (vtTags.length > 0) {
+                if (anyReported) {
+                    useTemplate('fw_reported');
+                } else {
+                    useTemplate('fw_clean');
+                }
+            }
+        }
+    }
+
+    function closeResolveModal() {
+        document.getElementById('resolveModal').classList.remove('open');
+        currentResolveTicketId = null;
+    }
+
+    function useTemplate(tpl) {
+        currentTemplate = tpl;
+        document.querySelectorAll('.template-chip').forEach(c => c.classList.remove('active'));
+        event.target.classList.add('active');
+        const denialsGroup = document.getElementById('denialsGroup');
+        if (tpl === 'fw_clean' || tpl === 'fw_reported') {
+            denialsGroup.style.display = '';
+            updateTemplateText();
+        } else {
+            denialsGroup.style.display = 'none';
+            document.getElementById('resolveNote').value = '';
+            document.getElementById('resolveNote').focus();
+        }
+    }
+
+    function updateTemplateText() {
+        const x = document.getElementById('denialsCount').value || '1';
+        const textarea = document.getElementById('resolveNote');
+        if (currentTemplate === 'fw_clean') {
+            textarea.value = 'No se detecta criticidad en las conexiones bloqueadas (' + x + ' denegadas); las direcciones IP no son sospechosas; se descarta criticidad.';
+        } else if (currentTemplate === 'fw_reported') {
+            textarea.value = 'No se detecta criticidad en las conexiones bloqueadas (' + x + ' denegadas); las direcciones IP no son sospechosas (la externa está ligeramente reportada); se descarta criticidad.';
+        }
+    }
+
+    function stepDenials(delta) {
+        const input = document.getElementById('denialsCount');
+        const val = Math.max(1, (parseInt(input.value) || 1) + delta);
+        input.value = val;
+        updateTemplateText();
+    }
+
+    function copyResolveNote() {
+        const textarea = document.getElementById('resolveNote');
+        textarea.select();
+        navigator.clipboard.writeText(textarea.value).then(() => {
+            const btn = textarea.closest('.modal-textarea-wrap').querySelector('.textarea-action-btn');
+            btn.classList.add('copied');
+            btn.innerHTML = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20 6 9 17 4 12"/></svg>';
+            setTimeout(() => {
+                btn.classList.remove('copied');
+                btn.innerHTML = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>';
+            }, 1500);
+        });
+    }
+
+    const LOGO_B64 = '{{ logo_b64 }}';
+
+    function buildReportHtml(noteText) {
+        const analyst = '{{ selected or "" }}';
+        const analyistName = analyst ? analyst.split('@')[0].replace('.', ' ').replace(/\b\w/g, c => c.toUpperCase()) : 'Analista';
+        const now = new Date();
+        const dateStr = now.toLocaleDateString('es-ES', {day:'2-digit',month:'2-digit',year:'numeric'}) + ' ' + now.toLocaleTimeString('es-ES', {hour:'2-digit',minute:'2-digit'});
+        const ticketNum = currentResolveTicketNum || '';
+        const title = currentResolveTitle || '';
+
+        // Gather VT results if available
+        let vtRows = '';
+        const vtContainer = document.getElementById('vt-results-' + currentResolveTicketId);
+        if (vtContainer) {
+            const tags = vtContainer.querySelectorAll('.ip-tag');
+            tags.forEach(tag => {
+                const ip = tag.textContent.replace(/[^\d.]/g, '').trim();
+                const mal = parseInt(tag.dataset.malicious || '0');
+                const rep = tag.dataset.reported === '1';
+                let verdict = 'Limpia';
+                let color = '#2e7d32';
+                let dot = '#4caf50';
+                if (mal > 0) { verdict = mal + ' motor(es) malicioso(s)'; color = '#c62828'; dot = '#c62828'; }
+                else if (rep) { verdict = 'Ligeramente reportada'; color = '#e65100'; dot = '#ff9800'; }
+                vtRows += '<tr><td style="padding:8px 12px;border-bottom:1px solid #eee;font-family:Consolas,Monaco,monospace;font-size:13px;">' + escHtml(ip) + '</td>' +
+                          '<td style="padding:8px 12px;border-bottom:1px solid #eee;font-size:13px;">' +
+                          '<span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:' + dot + ';margin-right:6px;vertical-align:middle;"></span>' +
+                          '<span style="color:' + color + ';font-weight:600;">' + verdict + '</span></td></tr>';
+            });
+        }
+
+        let vtSection = '';
+        if (vtRows) {
+            vtSection = '<table cellpadding="0" cellspacing="0" border="0" width="100%" style="margin-top:20px;">' +
+                '<tr><td style="border-top:1px solid #e0ddd5;padding-top:18px;">' +
+                '<table cellpadding="0" cellspacing="0" border="0" width="100%" style="margin-bottom:10px;"><tr><td style="font-size:11px;font-weight:700;color:#5b6273;text-transform:uppercase;letter-spacing:0.8px;font-family:Segoe UI,Calibri,Arial,sans-serif;">Resultados VirusTotal</td></tr></table>' +
+                '<table cellpadding="0" cellspacing="0" border="0" width="100%" style="border-collapse:collapse;"><tr>' +
+                '<th align="left" bgcolor="#f5f3ed" style="padding:9px 12px;font-size:11px;color:#888;text-transform:uppercase;letter-spacing:0.5px;border-bottom:2px solid #e0ddd5;font-family:Segoe UI,Calibri,Arial,sans-serif;font-weight:600;">Direcci\u00f3n IP</th>' +
+                '<th align="left" bgcolor="#f5f3ed" style="padding:9px 12px;font-size:11px;color:#888;text-transform:uppercase;letter-spacing:0.5px;border-bottom:2px solid #e0ddd5;font-family:Segoe UI,Calibri,Arial,sans-serif;font-weight:600;">Veredicto</th></tr>' +
+                vtRows + '</table>' +
+                '</td></tr></table>';
+        }
+
+        const escapedNote = escHtml(noteText).replace(/\\n/g, '<br/>');
+
+        const logoImg = LOGO_B64 ? '<table cellpadding="0" cellspacing="0" border="0"><tr><td bgcolor="#ffffff" style="border-radius:6px;padding:4px 8px;line-height:0;"><img src="data:image/png;base64,' + LOGO_B64 + '" alt="OneseQ" width="90" style="display:block;" /></td></tr></table>' : '';
+
+        return '<table cellpadding="0" cellspacing="0" border="0" width="100%" style="max-width:620px;margin:0 auto;font-family:Segoe UI,Calibri,Arial,sans-serif;">' +
+            /* ── Banner ── */
+            '<tr><td>' +
+                '<table cellpadding="0" cellspacing="0" border="0" width="100%" bgcolor="#3d4251" style="border-radius:10px 10px 0 0;">' +
+                '<tr>' +
+                    '<td width="120" style="padding:14px 0 14px 18px;vertical-align:middle;">' + logoImg + '</td>' +
+                    '<td style="padding:16px 14px;vertical-align:middle;">' +
+                        '<span style="font-size:18px;font-weight:700;color:#ffffff;font-family:Segoe UI,Calibri,Arial,sans-serif;letter-spacing:0.3px;">Triaje BOT-OTRS</span>' +
+                    '</td>' +
+                    '<td style="padding:16px 20px 16px 0;text-align:right;vertical-align:middle;">' +
+                        '<table cellpadding="0" cellspacing="0" border="0" style="display:inline-block;"><tr><td bgcolor="#bf8d07" style="border-radius:12px;padding:4px 14px;font-size:11px;font-weight:600;color:#ffffff;font-family:Segoe UI,Calibri,Arial,sans-serif;letter-spacing:0.4px;">semiautom\u00e1tico</td></tr></table>' +
+                    '</td>' +
+                '</tr></table>' +
+            '</td></tr>' +
+            /* ── Gold accent line ── */
+            '<tr><td height="3" bgcolor="#bf8d07" style="font-size:1px;line-height:1px;">&nbsp;</td></tr>' +
+            /* ── Body ── */
+            '<tr><td style="border:1px solid #e0ddd5;border-top:none;border-radius:0 0 10px 10px;padding:24px 24px 20px 24px;" bgcolor="#ffffff">' +
+                /* Ticket Info */
+                '<table cellpadding="0" cellspacing="0" border="0" width="100%" style="margin-bottom:20px;">' +
+                    '<tr>' +
+                        '<td width="80" style="padding:6px 0;font-size:11px;color:#9e9b93;text-transform:uppercase;letter-spacing:0.6px;font-family:Segoe UI,Calibri,Arial,sans-serif;vertical-align:top;">Ticket</td>' +
+                        '<td style="padding:6px 0;font-size:14px;font-weight:700;color:#2d2d2d;font-family:Segoe UI,Calibri,Arial,sans-serif;">#' + escHtml(ticketNum) + '</td>' +
+                    '</tr>' +
+                    '<tr>' +
+                        '<td style="padding:6px 0;font-size:11px;color:#9e9b93;text-transform:uppercase;letter-spacing:0.6px;font-family:Segoe UI,Calibri,Arial,sans-serif;vertical-align:top;">T\u00edtulo</td>' +
+                        '<td style="padding:6px 0;font-size:14px;color:#2d2d2d;font-family:Segoe UI,Calibri,Arial,sans-serif;">' + escHtml(title) + '</td>' +
+                    '</tr>' +
+                    '<tr>' +
+                        '<td style="padding:6px 0;font-size:11px;color:#9e9b93;text-transform:uppercase;letter-spacing:0.6px;font-family:Segoe UI,Calibri,Arial,sans-serif;vertical-align:top;">Analista</td>' +
+                        '<td style="padding:6px 0;font-size:14px;font-weight:600;color:#2d2d2d;font-family:Segoe UI,Calibri,Arial,sans-serif;">' + escHtml(analyistName) + '</td>' +
+                    '</tr>' +
+                    '<tr>' +
+                        '<td style="padding:6px 0;font-size:11px;color:#9e9b93;text-transform:uppercase;letter-spacing:0.6px;font-family:Segoe UI,Calibri,Arial,sans-serif;vertical-align:top;">Fecha</td>' +
+                        '<td style="padding:6px 0;font-size:14px;color:#2d2d2d;font-family:Segoe UI,Calibri,Arial,sans-serif;">' + dateStr + '</td>' +
+                    '</tr>' +
+                '</table>' +
+                /* Resolution note */
+                '<table cellpadding="0" cellspacing="0" border="0" width="100%"><tr>' +
+                    '<td width="4" bgcolor="#bf8d07" style="border-radius:3px 0 0 3px;font-size:1px;">&nbsp;</td>' +
+                    '<td bgcolor="#faf8f2" style="padding:16px 20px;border-radius:0 6px 6px 0;font-size:14px;line-height:1.8;color:#333333;font-family:Segoe UI,Calibri,Arial,sans-serif;">' +
+                        escapedNote +
+                    '</td>' +
+                '</tr></table>' +
+                vtSection +
+                /* Footer */
+                '<table cellpadding="0" cellspacing="0" border="0" width="100%" style="margin-top:20px;"><tr><td style="border-top:1px solid #eee;padding-top:14px;text-align:center;font-size:11px;color:#bfbdb5;font-family:Segoe UI,Calibri,Arial,sans-serif;">Generado por BOT-OTRS &mdash; OneseQ by Alhambra</td></tr></table>' +
+            '</td></tr>' +
+        '</table>';
+    }
+
+    function doResolve() {
+        if (!currentResolveTicketId) return;
+        const note = document.getElementById('resolveNote').value.trim();
+        const setResolve = document.getElementById('chkResolve').checked;
+        const btn = document.getElementById('btnResolve');
+        btn.disabled = true;
+        btn.innerHTML = '<span>Procesando...</span>';
+
+        if (setResolve) {
+            // Resolve: add note + change state
+            fetch('/api/workspace/ticket/' + currentResolveTicketId + '/resolve', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({note: buildReportHtml(note), from: '{{ selected or "" }}'})
+            })
+            .then(r => r.json())
+            .then(data => {
+                btn.disabled = false;
+                btn.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20 6 9 17 4 12"/></svg> Resolver';
+                if (data.ok) {
+                    showToast('Ticket resuelto correctamente', 'ok');
+                    const resolvedId = currentResolveTicketId;
+                    closeResolveModal();
+                    // Remove ticket card from view and open next
+                    const card = document.querySelector('[data-ticket-id="' + resolvedId + '"]');
+                    if (card) {
+                        const groupBody = card.closest('.ticket-group-body');
+                        const group = card.closest('.ticket-group');
+                        // Find the next ticket card (sibling or next group)
+                        let nextCard = card.nextElementSibling;
+                        while (nextCard && !nextCard.classList.contains('ticket-card')) nextCard = nextCard.nextElementSibling;
+                        if (!nextCard && group) {
+                            // Look in next groups
+                            let nextGroup = group.nextElementSibling;
+                            while (nextGroup) {
+                                nextCard = nextGroup.querySelector('.ticket-card');
+                                if (nextCard) break;
+                                nextGroup = nextGroup.nextElementSibling;
+                            }
+                        }
+                        card.style.transition = 'all 0.3s';
+                        card.style.opacity = '0';
+                        card.style.overflow = 'hidden';
+                        card.style.maxHeight = '0';
+                        card.style.padding = '0';
+                        card.style.margin = '0';
+                        card.style.border = 'none';
+                        setTimeout(() => {
+                            card.remove();
+                            // Remove empty group
+                            if (groupBody && groupBody.querySelectorAll('.ticket-card').length === 0 && group) {
+                                group.style.transition = 'all 0.3s';
+                                group.style.opacity = '0';
+                                setTimeout(() => group.remove(), 300);
+                            } else if (group) {
+                                const badge = group.querySelector('.ticket-group-count');
+                                if (badge) badge.textContent = groupBody.querySelectorAll('.ticket-card').length;
+                            }
+                            // Auto-open next ticket's articles (email view)
+                            if (nextCard && nextCard.classList.contains('ticket-card')) {
+                                const nextBtn = nextCard.querySelector('.ws-btn-secondary');
+                                if (nextBtn) nextBtn.click();
+                            }
+                        }, 350);
+                    }
+                    // Update total count
+                    const countEl = document.getElementById('ticketCount');
+                    if (countEl) countEl.textContent = Math.max(0, parseInt(countEl.textContent) - 1);
+                } else {
+                    showToast('Error: ' + (data.error || 'desconocido'), 'err');
+                }
+            })
+            .catch(e => {
+                btn.disabled = false;
+                btn.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20 6 9 17 4 12"/></svg> Resolver';
+                showToast('Error de red: ' + e, 'err');
+            });
+        } else {
+            // Only add note, don't change state
+            if (!note) { showToast('Escribe una nota antes de enviar', 'err'); btn.disabled = false; return; }
+            fetch('/api/workspace/ticket/' + currentResolveTicketId + '/note', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({subject: 'Triaje BOT-OTRS (semiautomático)', body: buildReportHtml(note), from: '{{ selected or "" }}'})
+            })
+            .then(r => r.json())
+            .then(data => {
+                btn.disabled = false;
+                btn.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20 6 9 17 4 12"/></svg> Resolver';
+                if (data.ok) {
+                    showToast('Nota a\u00f1adida correctamente', 'ok');
+                    closeResolveModal();
+                } else {
+                    showToast('Error: ' + (data.error || 'desconocido'), 'err');
+                }
+            })
+            .catch(e => {
+                btn.disabled = false;
+                showToast('Error de red: ' + e, 'err');
+            });
+        }
+    }
+
+    // ── Utils ──
+    function escHtml(s) {
+        const d = document.createElement('div');
+        d.textContent = s;
+        return d.innerHTML;
+    }
+
+    function showToast(msg, type) {
+        const t = document.getElementById('wsToast');
+        t.textContent = msg;
+        t.className = 'ws-toast ws-toast-' + type + ' show';
+        setTimeout(() => t.classList.remove('show'), 3500);
+    }
+
+    // Close modal on Escape
+    document.addEventListener('keydown', e => {
+        if (e.key === 'Escape') closeResolveModal();
+    });
+    // Close modal on backdrop click
+    document.getElementById('resolveModal').addEventListener('click', e => {
+        if (e.target === e.currentTarget) closeResolveModal();
+    });
+
+    // ── Show skeleton when switching analyst ──
+    (function() {
+        const sel = document.querySelector('.ws-hero select[name="analyst"]');
+        if (!sel) return;
+        sel.addEventListener('change', function() {
+            const skeleton = document.getElementById('skeletonLoader');
+            const ticketList = document.getElementById('ticketList');
+            const empty = document.getElementById('wsEmpty');
+            if (skeleton) skeleton.style.display = '';
+            if (ticketList) ticketList.style.display = 'none';
+            if (empty) empty.style.display = 'none';
+        });
+    })();
+
+    // ── Pre-populate articlesCache from backend data ──
+    {% if tickets %}
+    {% for t in tickets %}
+    articlesCache[{{ t.ticket_id }}] = {{ t.articles | tojson }};
+    injectStellarBadge({{ t.ticket_id }}, articlesCache[{{ t.ticket_id }}]);
+    {% endfor %}
+    {% endif %}
+    </script>
+</body>
+</html>

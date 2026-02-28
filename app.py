@@ -11,8 +11,8 @@ from datetime import datetime, timedelta
 from functools import wraps
 
 from flask import Flask, render_template, request, jsonify, redirect, url_for, Response, session
-from db import get_new_tickets, assign_tickets, get_all_states, get_analyst_pending_tickets, get_analyst_resolved_today
-from config import N1_ANALYSTS, WEB_PORT, OTRS_API, FLASK_DEBUG, TEAMS_WEBHOOK_URL, TEAMS_MONITOR_URL, SMTP_CONFIG, AUTH_USER, AUTH_PASSWORD, SECRET_KEY
+from db import get_new_tickets, assign_tickets, get_all_states, get_analyst_pending_tickets, get_analyst_resolved_today, get_owner_tickets, add_note_to_ticket, resolve_ticket
+from config import N1_ANALYSTS, WEB_PORT, OTRS_API, FLASK_DEBUG, TEAMS_WEBHOOK_URL, TEAMS_MONITOR_URL, SMTP_CONFIG, AUTH_USER, AUTH_PASSWORD, SECRET_KEY, VT_API_KEY
 from schedule import parse_schedule, auto_detect_names, HAS_OPENPYXL
 import requests as http_requests
 import smtplib
@@ -2458,6 +2458,142 @@ def api_health_check():
         return jsonify({"ok": False, "error": f"HTTP {r.status_code}", "ms": ms})
     except Exception as e:
         return jsonify({"ok": False, "error": str(e)[:150]})
+
+
+# ── Workspace (espacio de trabajo por analista) ──────────────────────────────
+
+@app.route("/workspace")
+def workspace_view():
+    """Página de espacio de trabajo: tickets del analista seleccionado."""
+    all_analysts = get_all_analysts()
+    selected = request.args.get("analyst", "")
+    tickets = []
+    error = None
+    if selected and selected in all_analysts:
+        try:
+            tickets = get_owner_tickets(selected)
+        except Exception as e:
+            error = f"Error cargando tickets: {e}"
+    # Encode logo as base64 for embedding in HTML reports
+    import base64, os
+    logo_b64 = ""
+    logo_path = os.path.join(app.static_folder, "logo.png")
+    if os.path.exists(logo_path):
+        with open(logo_path, "rb") as f:
+            logo_b64 = base64.b64encode(f.read()).decode("ascii")
+    return render_template(
+        "workspace.html",
+        all_analysts=all_analysts,
+        selected=selected,
+        tickets=tickets,
+        error=error,
+        vt_available=bool(VT_API_KEY),
+        logo_b64=logo_b64,
+    )
+
+
+@app.route("/api/workspace/ticket/<int:ticket_id>/articles")
+def api_ticket_articles(ticket_id):
+    """Devuelve los artículos de un ticket (para leer cuerpo del email)."""
+    from db import get_tickets_with_articles
+    try:
+        raw = get_tickets_with_articles([ticket_id])
+        if not raw:
+            return jsonify({"error": "Ticket no encontrado"}), 404
+        t = raw[0]
+        articles = t.get("Article", [])
+        if isinstance(articles, dict):
+            articles = [articles]
+        result = []
+        for art in articles:
+            result.append({
+                "article_id": art.get("ArticleID"),
+                "sender_type": art.get("SenderType", ""),
+                "article_type": art.get("ArticleType", ""),
+                "from": art.get("From", ""),
+                "subject": art.get("Subject", ""),
+                "body": art.get("Body", ""),
+                "created": art.get("Created", ""),
+            })
+        return jsonify({"articles": result})
+    except Exception as e:
+        return jsonify({"error": str(e)}), 500
+
+
+@app.route("/api/workspace/ticket/<int:ticket_id>/note", methods=["POST"])
+def api_add_note(ticket_id):
+    """Añade una nota interna a un ticket."""
+    data = request.get_json(silent=True) or {}
+    subject = data.get("subject", "Triaje BOT-OTRS (semiautomático)").strip()
+    body = data.get("body", "").strip()
+    from_addr = data.get("from", "").strip()
+    if not body:
+        return jsonify({"error": "El cuerpo de la nota no puede estar vacío"}), 400
+    try:
+        result = add_note_to_ticket(ticket_id, subject, body, from_addr=from_addr)
+        if result.get("TicketID") or result.get("ArticleID"):
+            return jsonify({"ok": True})
+        return jsonify({"error": result.get("Error", {}).get("ErrorMessage", "Error desconocido")}), 500
+    except Exception as e:
+        return jsonify({"error": str(e)}), 500
+
+
+@app.route("/api/workspace/ticket/<int:ticket_id>/resolve", methods=["POST"])
+def api_resolve_ticket(ticket_id):
+    """Descarta un ticket: añade nota + cambia estado a descartado/no aplica + cola Junk."""
+    data = request.get_json(silent=True) or {}
+    note_body = data.get("note", "").strip()
+    from_addr = data.get("from", "").strip()
+    try:
+        if note_body:
+            add_note_to_ticket(ticket_id, "Triaje BOT-OTRS (semiautomático)", note_body, from_addr=from_addr)
+        result = resolve_ticket(ticket_id)
+        if result.get("TicketID"):
+            return jsonify({"ok": True})
+        return jsonify({"error": result.get("Error", {}).get("ErrorMessage", "Error desconocido")}), 500
+    except Exception as e:
+        return jsonify({"error": str(e)}), 500
+
+
+@app.route("/api/workspace/virustotal/<path:ip>")
+def api_virustotal_check(ip):
+    """Consulta VirusTotal para una IP y devuelve si está reportada."""
+    import ipaddress
+    try:
+        ipaddress.ip_address(ip)
+    except ValueError:
+        return jsonify({"error": "IP no válida"}), 400
+
+    if not VT_API_KEY:
+        return jsonify({"error": "API key de VirusTotal no configurada"}), 503
+
+    try:
+        headers = {"x-apikey": VT_API_KEY}
+        r = http_requests.get(
+            f"https://www.virustotal.com/api/v3/ip_addresses/{ip}",
+            headers=headers,
+            timeout=15,
+        )
+        if r.status_code == 404:
+            return jsonify({"ip": ip, "found": False, "malicious": 0, "suspicious": 0, "reported": False})
+        r.raise_for_status()
+        data = r.json().get("data", {}).get("attributes", {})
+        stats = data.get("last_analysis_stats", {})
+        malicious = stats.get("malicious", 0)
+        suspicious = stats.get("suspicious", 0)
+        reported = (malicious + suspicious) > 0
+        return jsonify({
+            "ip": ip,
+            "found": True,
+            "malicious": malicious,
+            "suspicious": suspicious,
+            "reported": reported,
+            "country": data.get("country", ""),
+            "as_owner": data.get("as_owner", ""),
+            "reputation": data.get("reputation", 0),
+        })
+    except Exception as e:
+        return jsonify({"error": str(e)}), 500
 
 
 @app.route("/settings")

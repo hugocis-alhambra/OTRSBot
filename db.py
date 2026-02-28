@@ -426,3 +426,99 @@ def check_analyst_replies(analysts):
         pass
 
     return result
+
+
+# ─── Workspace: tickets de un analista con artículos ─────────────────────────
+
+def get_owner_tickets(owner_email):
+    """
+    Devuelve todos los tickets en 'pending reminder' asignados a un analista,
+    incluyendo artículos completos (para leer cuerpo del email).
+    """
+    year = datetime.now().year
+    ids = _search_tickets(
+        States="pending reminder",
+        Queues="Incidentes-SOC",
+        OwnerIDs=None,  # filtraremos por Owner después
+        SortBy="Age",
+        OrderBy="Up",
+        TicketCreateTimeNewerDate=f"{year}-01-01 00:00:00",
+    )
+    if not ids:
+        return []
+
+    raw = get_tickets_with_articles(ids)
+    tickets = []
+    for t in raw:
+        if t.get("Owner", "") != owner_email:
+            continue
+        nt = _normalize_ticket(t)
+        # Extraer artículos relevantes
+        articles = t.get("Article", [])
+        if isinstance(articles, dict):
+            articles = [articles]
+        nt["articles"] = []
+        for art in articles:
+            nt["articles"].append({
+                "article_id": art.get("ArticleID"),
+                "sender_type": art.get("SenderType", ""),
+                "article_type": art.get("ArticleType", ""),
+                "from": art.get("From", ""),
+                "subject": art.get("Subject", ""),
+                "body": art.get("Body", ""),
+                "created": art.get("Created", ""),
+            })
+        tickets.append(nt)
+
+    tickets.sort(key=lambda t: t["create_time"] or datetime.min, reverse=True)
+    return tickets
+
+
+def add_note_to_ticket(ticket_id, subject, body, article_type="note-internal", time_unit=15, from_addr=""):
+    """
+    Añade una nota interna a un ticket via la API BDNOTIF (UpdateTicket).
+    body puede ser HTML directo (si empieza con '<') o texto plano (se envuelve).
+    """
+    # Format From as "Nombre Apellido <email>" for proper OTRS display
+    from_display = from_addr
+    if from_addr and "@" in from_addr and "<" not in from_addr:
+        local = from_addr.split("@")[0]
+        name = local.replace(".", " ").title()
+        from_display = f"{name} <{from_addr}>"
+
+    # If body is already HTML, use it directly; otherwise wrap plain text
+    if body.strip().startswith("<"):
+        body_html = body
+    else:
+        body_html = body.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\n", "<br/>")
+        body_html = f"<p>{body_html}</p>"
+
+    article = {
+        "Subject": subject,
+        "Body": body_html,
+        "ContentType": "text/html; charset=utf8",
+        "ArticleType": article_type,
+        "SenderType": "agent",
+        "TimeUnit": time_unit,
+    }
+    if from_display:
+        article["From"] = from_display
+    payload = {
+        "TicketID": ticket_id,
+        "Article": article,
+    }
+    return _api_patch(payload)
+
+
+def resolve_ticket(ticket_id, state="descartado/no aplica", queue="Junk"):
+    """
+    Cambia el estado y la cola de un ticket (para descartarlo).
+    """
+    payload = {
+        "TicketID": ticket_id,
+        "Ticket": {
+            "State": state,
+            "Queue": queue,
+        },
+    }
+    return _api_patch(payload)
