@@ -809,23 +809,50 @@ def auto_assign_log(msg):
 
 
 def _open_session_log():
-    """Crea el fichero de log de sesión en disco y escribe la cabecera.
+    """Abre (o reutiliza) el fichero de log de sesión del día.
+    Si ya existe un log del mismo día, se añade un separador y se continúa.
     Debe llamarse al activar la auto-asignación (con lock ya adquirido)."""
     now = datetime.now()
     auto_assign_state["session_start"] = now
     year_dir = os.path.join(HISTORICO_DIR, str(now.year))
     month_dir = os.path.join(year_dir, MONTH_NAMES.get(now.month, f"{now.month:02d}"))
     os.makedirs(month_dir, exist_ok=True)
-    start_str = now.strftime("%H%M")
-    # Nombre temporal; se renombrará al cerrar con la hora de fin
-    filename = f"{now.day:02d}_{start_str}-{start_str}.log"
-    filepath = os.path.join(month_dir, filename)
-    with open(filepath, "w", encoding="utf-8") as f:
-        f.write("Sesión auto-asignación\n")
-        f.write(f"Inicio: {now.strftime('%d/%m/%Y %H:%M:%S')}\n")
-        f.write("Fin:    (en curso)\n")
-        f.write(f"{'=' * 60}\n\n")
-    auto_assign_state["session_log_file"] = filepath
+
+    day_prefix = f"{now.day:02d}_"
+
+    # Buscar log existente del mismo día
+    existing = None
+    if os.path.isdir(month_dir):
+        for f in os.listdir(month_dir):
+            if f.startswith(day_prefix) and f.endswith(".log"):
+                existing = os.path.join(month_dir, f)
+                break
+
+    if existing:
+        # Reutilizar: añadir separador de nueva sesión
+        with open(existing, "a", encoding="utf-8") as f:
+            f.write(f"\n{'─' * 60}\n")
+            f.write(f"Reanudación: {now.strftime('%d/%m/%Y %H:%M:%S')}\n")
+            f.write(f"{'─' * 60}\n\n")
+        # Preservar la hora de inicio original del primer log del día
+        name = os.path.basename(existing)[:-4]  # sin .log
+        parts = name.split("_", 1)
+        if len(parts) == 2:
+            first_start = parts[1].split("-")[0]
+            auto_assign_state["_day_first_start"] = first_start
+        auto_assign_state["session_log_file"] = existing
+    else:
+        # Crear nuevo
+        start_str = now.strftime("%H%M")
+        filename = f"{day_prefix}{start_str}-{start_str}.log"
+        filepath = os.path.join(month_dir, filename)
+        with open(filepath, "w", encoding="utf-8") as f:
+            f.write("Sesión auto-asignación\n")
+            f.write(f"Inicio: {now.strftime('%d/%m/%Y %H:%M:%S')}\n")
+            f.write("Fin:    (en curso)\n")
+            f.write(f"{'=' * 60}\n\n")
+        auto_assign_state["_day_first_start"] = start_str
+        auto_assign_state["session_log_file"] = filepath
 
 
 def _close_session_log():
@@ -848,8 +875,10 @@ def _close_session_log():
             f.writelines(lines)
     except Exception:
         pass
-    # Renombrar con la hora de fin
-    start_str = session_start.strftime("%H%M") if session_start else "0000"
+    # Renombrar con la hora de fin (usar inicio original del día si hay merge)
+    with auto_assign_lock:
+        first_start = auto_assign_state.pop("_day_first_start", None)
+    start_str = first_start or (session_start.strftime("%H%M") if session_start else "0000")
     end_str = now.strftime("%H%M")
     new_name = f"{now.day:02d}_{start_str}-{end_str}.log"
     new_path = os.path.join(os.path.dirname(filepath), new_name)
@@ -1113,6 +1142,26 @@ def auto_assign_worker():
                     auto_assign_log("Todos los analistas están de vacaciones")
                 continue
 
+            # [FACTORY] Informe SOC N1 → asignar directamente a jorge.moreno
+            factory_target = "jorge.moreno@alhambrait.com"
+            factory_tickets = [t for t in tickets
+                               if "[factory]" in t.get("title", "").lower()
+                               and "informe soc" in t.get("title", "").lower()]
+            if factory_tickets:
+                f_ids = [t["ticket_id"] for t in factory_tickets]
+                f_nums = [t.get("ticket_number", "?") for t in factory_tickets]
+                ok, msg, assigned_ids = assign_tickets(f_ids, factory_target)
+                if ok:
+                    auto_assign_log(
+                        f"🏭 {len(assigned_ids)} informe(s) Factory SOC → "
+                        f"jorge.moreno | Nº: {', '.join(f_nums)}"
+                    )
+                else:
+                    auto_assign_log(f"⚠ Error asignando Factory SOC a jorge.moreno: {msg}")
+                tickets = [t for t in tickets if t not in factory_tickets]
+                if not tickets:
+                    continue
+
             # Filtrar informes mensuales vSOC (no se auto-asignan)
             filtered = []
             skipped_reports = 0
@@ -1237,10 +1286,11 @@ def auto_assign_worker():
                                 auto_assign_state["daily_assigned_ids"][analyst].extend(assigned_ids)
                                 _save_daily_state()
                             nums_str = ", ".join(batch["nums"])
+                            _short = (pattern[:60] + '…') if len(pattern) > 60 else pattern
                             auto_assign_log(
                                 f"[{sev}] {actual} ticket(s) ({customer}) → "
                                 f"{analyst.split('@')[0]} [CK] (hoy: {daily_assigned[analyst]}, "
-                                f"pendientes: {real_load[analyst]}) | Nº: {nums_str}"
+                                f"pendientes: {real_load[analyst]}) | {_short} | Nº: {nums_str}"
                             )
                             assigned_total += actual
                     continue
@@ -1290,10 +1340,11 @@ def auto_assign_worker():
                             auto_assign_state["daily_assigned_ids"][analyst].extend(assigned_ids)
                             _save_daily_state()
 
+                        _short = (pattern[:60] + '…') if len(pattern) > 60 else pattern
                         auto_assign_log(
                             f"[{sev}] {actual} ticket(s) ({customer}) → "
                             f"{analyst.split('@')[0]} (hoy: {daily_assigned[analyst]}, "
-                            f"pendientes: {real_load[analyst]}) | Nº: {nums_str}"
+                            f"pendientes: {real_load[analyst]}) | {_short} | Nº: {nums_str}"
                         )
                         if failed > 0:
                             auto_assign_log(
@@ -1381,6 +1432,7 @@ def index():
         auto_enabled=auto_enabled,
         auto_log=auto_log,
         auto_stopped_msg=auto_stopped_msg,
+        cycle_interval=get_config()["auto_check_interval"],
     )
 
 

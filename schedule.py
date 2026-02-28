@@ -76,7 +76,10 @@ def parse_schedule(excel_path, name_map=None):
     name_map = name_map or {}
 
     try:
-        wb = openpyxl.load_workbook(excel_path, data_only=True)
+        import warnings
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", UserWarning)
+            wb = openpyxl.load_workbook(excel_path, data_only=True)
         ws = wb.active
 
         # Read all cell values into a matrix
