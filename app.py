@@ -1811,6 +1811,28 @@ def assign():
     return render_template("result.html", success=success, message=message)
 
 
+@app.route("/api/assign", methods=["POST"])
+def api_assign():
+    """Asigna tickets via AJAX — no recarga la página."""
+    data = request.get_json(silent=True) or {}
+    ticket_ids = data.get("ticket_ids", [])
+    analyst = data.get("analyst", "")
+
+    if not ticket_ids:
+        return jsonify({"ok": False, "message": "No seleccionaste ningún ticket."}), 400
+
+    if analyst not in get_all_analysts():
+        return jsonify({"ok": False, "message": f"Analista '{analyst}' no válido."}), 400
+
+    try:
+        ticket_ids = [int(tid) for tid in ticket_ids]
+    except (ValueError, TypeError):
+        return jsonify({"ok": False, "message": "IDs de ticket no válidos."}), 400
+
+    success, message, _ = assign_tickets(ticket_ids, analyst)
+    return jsonify({"ok": success, "message": message, "assigned_ids": ticket_ids if success else []})
+
+
 @app.route("/analysts")
 def analysts_view():
     """Panel de analistas: tickets pendientes por analista."""
@@ -2818,13 +2840,25 @@ def api_ticket_articles(ticket_id):
         return jsonify({"error": str(e)}), 500
 
 
+def _resolve_from_addr(email):
+    """Devuelve 'Nombre Completo <email>' a partir del email del analista."""
+    if not email:
+        return ""
+    settings = _load_settings()
+    name_map = settings.get("schedule", {}).get("name_map", {})
+    for full_name, mapped_email in name_map.items():
+        if mapped_email == email:
+            return f"{full_name} <{email}>"
+    return email
+
+
 @app.route("/api/workspace/ticket/<int:ticket_id>/note", methods=["POST"])
 def api_add_note(ticket_id):
     """Añade una nota interna a un ticket."""
     data = request.get_json(silent=True) or {}
     subject = data.get("subject", "Triaje BOT-OTRS (semiautomático)").strip()
     body = data.get("body", "").strip()
-    from_addr = data.get("from", "").strip()
+    from_addr = _resolve_from_addr(data.get("from", "").strip())
     if not body:
         return jsonify({"error": "El cuerpo de la nota no puede estar vacío"}), 400
     try:
@@ -2841,7 +2875,7 @@ def api_resolve_ticket(ticket_id):
     """Descarta un ticket: añade nota + cambia estado a descartado/no aplica + cola Junk."""
     data = request.get_json(silent=True) or {}
     note_body = data.get("note", "").strip()
-    from_addr = data.get("from", "").strip()
+    from_addr = _resolve_from_addr(data.get("from", "").strip())
     try:
         if note_body:
             add_note_to_ticket(ticket_id, "Triaje BOT-OTRS (semiautomático)", note_body, from_addr=from_addr)

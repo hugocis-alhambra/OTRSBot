@@ -296,7 +296,56 @@
 
         function submitForm() {
             hideConfirm();
-            document.getElementById('assignForm').submit();
+            const checked = getChecked();
+            const ids = Array.from(checked).map(cb => cb.value);
+            const analyst = document.getElementById('analyst').value;
+            const btn = document.getElementById('btnAssign');
+            btn.disabled = true;
+            btn.textContent = 'Asignando…';
+
+            fetch('/api/assign', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({ticket_ids: ids, analyst: analyst})
+            })
+            .then(r => r.json())
+            .then(data => {
+                btn.textContent = 'Asignar seleccionados';
+                if (data.ok) {
+                    showIndexToast(data.message, 'ok');
+                    (data.assigned_ids || []).forEach(id => {
+                        const row = document.querySelector('input[name="ticket_ids"][value="' + id + '"]');
+                        if (row) {
+                            const tr = row.closest('tr');
+                            tr.style.transition = 'opacity .3s';
+                            tr.style.opacity = '0';
+                            setTimeout(() => tr.remove(), 300);
+                        }
+                    });
+                    setTimeout(updateCount, 350);
+                } else {
+                    showIndexToast(data.message || 'Error desconocido', 'err');
+                }
+            })
+            .catch(e => {
+                btn.textContent = 'Asignar seleccionados';
+                showIndexToast('Error de red: ' + e, 'err');
+            });
+        }
+
+        function showIndexToast(msg, type) {
+            let box = document.getElementById('indexToast');
+            if (!box) {
+                box = document.createElement('div');
+                box.id = 'indexToast';
+                box.style.cssText = 'position:fixed;top:24px;right:24px;z-index:9999;padding:14px 22px;border-radius:10px;font-size:0.9rem;font-weight:600;color:#fff;box-shadow:0 4px 16px rgba(0,0,0,.18);opacity:0;transition:opacity .3s;max-width:420px;';
+                document.body.appendChild(box);
+            }
+            box.style.background = type === 'ok' ? '#16a34a' : '#dc2626';
+            box.textContent = msg;
+            box.style.opacity = '1';
+            clearTimeout(box._timer);
+            box._timer = setTimeout(() => { box.style.opacity = '0'; }, 4000);
         }
 
         function goPage(p) {

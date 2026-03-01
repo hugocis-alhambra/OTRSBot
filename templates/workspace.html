@@ -942,19 +942,24 @@
         document.getElementById('placeholderInputs').innerHTML = '';
         document.getElementById('resolveModal').classList.add('open');
 
-        // Check if VT was analyzed for this ticket to auto-populate
-        const vtContainer = document.getElementById('vt-results-' + ticketId);
-        if (vtContainer) {
-            const vtTags = vtContainer.querySelectorAll('.ip-tag');
-            let anyReported = false;
-            vtTags.forEach(tag => {
-                if (tag.dataset.reported === '1') anyReported = true;
-            });
-            // Auto-suggest template based on VT results
-            if (vtTags.length > 0) {
-                const tplId = anyReported ? 'fw_reported' : 'fw_clean';
-                const chip = document.querySelector('.template-chip[data-tpl-id="' + tplId + '"]');
-                if (chip) useTemplate(tplId, chip);
+        // Auto-suggest template based on ticket title and VT results
+        const titleLower = (title || '').toLowerCase();
+        if (titleLower.includes('internal firewall denial')) {
+            const chip = document.querySelector('.template-chip[data-tpl-id="fw_internal"]');
+            if (chip) useTemplate('fw_internal', chip);
+        } else {
+            const vtContainer = document.getElementById('vt-results-' + ticketId);
+            if (vtContainer) {
+                const vtTags = vtContainer.querySelectorAll('.ip-tag');
+                let anyReported = false;
+                vtTags.forEach(tag => {
+                    if (tag.dataset.reported === '1') anyReported = true;
+                });
+                if (vtTags.length > 0) {
+                    const tplId = anyReported ? 'fw_reported' : 'fw_clean';
+                    const chip = document.querySelector('.template-chip[data-tpl-id="' + tplId + '"]');
+                    if (chip) useTemplate(tplId, chip);
+                }
             }
         }
     }

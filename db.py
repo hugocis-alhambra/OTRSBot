@@ -478,14 +478,8 @@ def add_note_to_ticket(ticket_id, subject, body, article_type="note-internal", t
     """
     Añade una nota interna a un ticket via la API BDNOTIF (UpdateTicket).
     body puede ser HTML directo (si empieza con '<') o texto plano (se envuelve).
+    from_addr: cadena "Nombre Completo <email>" para el campo De.
     """
-    # Format From as "Nombre Apellido <email>" for proper OTRS display
-    from_display = from_addr
-    if from_addr and "@" in from_addr and "<" not in from_addr:
-        local = from_addr.split("@")[0]
-        name = local.replace(".", " ").title()
-        from_display = f"{name} <{from_addr}>"
-
     # If body is already HTML, use it directly; otherwise wrap plain text
     if body.strip().startswith("<"):
         body_html = body
@@ -501,8 +495,8 @@ def add_note_to_ticket(ticket_id, subject, body, article_type="note-internal", t
         "SenderType": "agent",
         "TimeUnit": time_unit,
     }
-    if from_display:
-        article["From"] = from_display
+    if from_addr:
+        article["From"] = from_addr
     payload = {
         "TicketID": ticket_id,
         "Article": article,
