@@ -14,6 +14,7 @@ services:
       # Configuración persistente
       - ./settings.json:/app/settings.json
       - ./daily_state.json:/app/daily_state.json
+      - ./reminders.json:/app/reminders.json
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:5050/healthz"]
       interval: 30s

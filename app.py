@@ -3499,3 +3499,207 @@ if __name__ == "__main__":
     print(f"=== OTRS BOT - Asignador de Tickets ===")
     print(f"Abre http://localhost:{WEB_PORT} en tu navegador")
     app.run(host="0.0.0.0", port=WEB_PORT, debug=FLASK_DEBUG, use_reloader=False)
+
+
+# ── Auto-reminder 24h (business hours) ──────────────────────────────────────
+
+REMINDERS_FILE = os.path.join(os.path.dirname(__file__), "reminders.json")
+_reminders_lock = threading.Lock()
+
+REMINDER_NOTE_TEXT = (
+    "Recordatorio automático: han transcurrido más de 24 horas laborables "
+    "sin respuesta del cliente en este ticket. Se procede a cerrar el caso "
+    "por falta de respuesta. Si necesita asistencia adicional, no dude en "
+    "contactarnos de nuevo."
+)
+
+
+def _load_reminders():
+    with _reminders_lock:
+        if os.path.exists(REMINDERS_FILE):
+            with open(REMINDERS_FILE, "r", encoding="utf-8") as f:
+                return json.load(f)
+    return {}
+
+
+def _save_reminders(data):
+    with _reminders_lock:
+        with open(REMINDERS_FILE, "w", encoding="utf-8") as f:
+            json.dump(data, f, indent=2, ensure_ascii=False)
+
+
+def _next_business_dt(from_dt, hours=24):
+    """
+    Calculate the datetime that is `hours` business-hours away from `from_dt`.
+    Business hours: Mon-Fri, work_start to work_end (work_end_fri on Fridays).
+    Skips weekends and holidays.
+    """
+    settings = _load_settings()
+    cfg = settings.get("config", {})
+    holidays = set(settings.get("holidays", []))
+    work_start_str = cfg.get("work_start", "08:00")
+    work_end_str = cfg.get("work_end", "17:30")
+    work_end_fri_str = cfg.get("work_end_fri", "14:00")
+
+    ws_h, ws_m = map(int, work_start_str.split(":"))
+    we_h, we_m = map(int, work_end_str.split(":"))
+    wef_h, wef_m = map(int, work_end_fri_str.split(":"))
+
+    remaining_minutes = hours * 60
+    current = from_dt
+
+    while remaining_minutes > 0:
+        day_str = current.strftime("%Y-%m-%d")
+        wd = current.weekday()  # 0=Mon .. 6=Sun
+        is_weekend = wd >= 5
+        is_holiday = day_str in holidays
+
+        if is_weekend or is_holiday:
+            # Skip to next day start
+            current = current.replace(hour=ws_h, minute=ws_m, second=0, microsecond=0) + timedelta(days=1)
+            continue
+
+        # Determine work end for this day
+        if wd == 4:  # Friday
+            day_end_h, day_end_m = wef_h, wef_m
+        else:
+            day_end_h, day_end_m = we_h, we_m
+
+        day_start = current.replace(hour=ws_h, minute=ws_m, second=0, microsecond=0)
+        day_end = current.replace(hour=day_end_h, minute=day_end_m, second=0, microsecond=0)
+
+        # If before work start, jump to start
+        if current < day_start:
+            current = day_start
+
+        # If after work end, skip to next day
+        if current >= day_end:
+            current = (current + timedelta(days=1)).replace(hour=ws_h, minute=ws_m, second=0, microsecond=0)
+            continue
+
+        # Minutes left in this business day
+        avail = (day_end - current).total_seconds() / 60
+        if remaining_minutes <= avail:
+            current += timedelta(minutes=remaining_minutes)
+            remaining_minutes = 0
+        else:
+            remaining_minutes -= avail
+            current = (current + timedelta(days=1)).replace(hour=ws_h, minute=ws_m, second=0, microsecond=0)
+
+    return current
+
+
+@app.route("/api/workspace/ticket/<int:ticket_id>/reminder", methods=["POST"])
+@require_login
+def api_set_reminder(ticket_id):
+    """Activa un auto-recordatorio de 24h laborables para un ticket."""
+    data = request.get_json(silent=True) or {}
+    analyst = data.get("analyst", "")
+    now = datetime.now()
+    send_at = _next_business_dt(now, hours=24)
+    send_at_str = send_at.strftime("%d/%m %H:%M")
+
+    reminders = _load_reminders()
+    reminders[str(ticket_id)] = {
+        "active": True,
+        "analyst": analyst,
+        "created": now.isoformat(),
+        "send_at": send_at.isoformat(),
+        "send_at_display": send_at_str,
+    }
+    _save_reminders(reminders)
+    return jsonify({"ok": True, "send_at": send_at_str})
+
+
+@app.route("/api/workspace/ticket/<int:ticket_id>/reminder", methods=["DELETE"])
+@require_login
+def api_delete_reminder(ticket_id):
+    """Desactiva un auto-recordatorio."""
+    reminders = _load_reminders()
+    reminders.pop(str(ticket_id), None)
+    _save_reminders(reminders)
+    return jsonify({"ok": True})
+
+
+@app.route("/api/workspace/reminders")
+@require_login
+def api_list_reminders():
+    """Lista todos los recordatorios activos."""
+    reminders = _load_reminders()
+    result = {}
+    for tid, info in reminders.items():
+        if info.get("active"):
+            result[tid] = {"active": True, "send_at": info.get("send_at_display", "")}
+    return jsonify({"reminders": result})
+
+
+def _process_reminders():
+    """
+    Check active reminders and send auto-note for any that have passed their send_at.
+    Called periodically by the background scheduler.
+    """
+    reminders = _load_reminders()
+    if not reminders:
+        return
+    now = datetime.now()
+    changed = False
+    for tid, info in list(reminders.items()):
+        if not info.get("active"):
+            continue
+        send_at = datetime.fromisoformat(info["send_at"])
+        if now >= send_at:
+            # Check if client has responded since the reminder was set
+            try:
+                from db import get_tickets_with_articles
+                raw = get_tickets_with_articles([int(tid)])
+                if raw:
+                    articles = raw[0].get("Article", [])
+                    if isinstance(articles, dict):
+                        articles = [articles]
+                    created_dt = datetime.fromisoformat(info["created"])
+                    client_replied = False
+                    for art in articles:
+                        art_created = art.get("Created", "")
+                        if art_created and art.get("SenderType") == "customer":
+                            try:
+                                art_dt = datetime.strptime(art_created, "%Y-%m-%d %H:%M:%S")
+                                if art_dt > created_dt:
+                                    client_replied = True
+                                    break
+                            except ValueError:
+                                pass
+                    if not client_replied:
+                        # Send the auto-note
+                        from_addr = _resolve_from_addr(info.get("analyst", ""))
+                        add_note_to_ticket(
+                            int(tid),
+                            "Recordatorio automático — Sin respuesta 24h",
+                            REMINDER_NOTE_TEXT,
+                            from_addr=from_addr,
+                        )
+                        resolve_ticket(int(tid))
+                        print(f"[Reminder] Auto-closed ticket {tid} — no client response in 24h biz")
+                    else:
+                        print(f"[Reminder] Ticket {tid} — client replied, skipping auto-close")
+            except Exception as e:
+                print(f"[Reminder] Error processing ticket {tid}: {e}")
+            # Remove the reminder regardless
+            del reminders[tid]
+            changed = True
+    if changed:
+        _save_reminders(reminders)
+
+
+def _reminder_loop():
+    """Background thread that checks reminders every 5 minutes."""
+    while True:
+        time.sleep(300)  # 5 minutes
+        try:
+            _process_reminders()
+        except Exception as e:
+            print(f"[Reminder] Loop error: {e}")
+
+
+# Start the reminder background thread
+_reminder_thread = threading.Thread(target=_reminder_loop, daemon=True)
+_reminder_thread.start()
