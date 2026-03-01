@@ -1,4 +1,6 @@
 import requests
+import threading
+import time as _time
 from datetime import datetime
 from config import OTRS_API, OTRS_API_WRITE
 
@@ -6,6 +8,51 @@ from config import OTRS_API, OTRS_API_WRITE
 requests.packages.urllib3.disable_warnings(
     requests.packages.urllib3.exceptions.InsecureRequestWarning
 )
+
+
+# ─── Cache con TTL ───────────────────────────────────────────────────────────
+
+class _TTLCache:
+    """Cache thread-safe con expiración por clave. Invalidación tras escritura."""
+
+    def __init__(self):
+        self._store = {}       # key → (value, expires_at)
+        self._lock = threading.Lock()
+
+    def get(self, key):
+        with self._lock:
+            entry = self._store.get(key)
+            if entry is None:
+                return None
+            value, expires_at = entry
+            if _time.time() > expires_at:
+                del self._store[key]
+                return None
+            return value
+
+    def set(self, key, value, ttl):
+        with self._lock:
+            self._store[key] = (value, _time.time() + ttl)
+
+    def invalidate(self, *prefixes):
+        """Elimina entradas cuya clave empiece por alguno de los prefijos."""
+        with self._lock:
+            keys = [k for k in self._store
+                    if any(k.startswith(p) for p in prefixes)]
+            for k in keys:
+                del self._store[k]
+
+    def clear(self):
+        with self._lock:
+            self._store.clear()
+
+
+_cache = _TTLCache()
+
+# TTLs (segundos)
+CACHE_TTL_NEW     = 15   # tickets nuevos: refresco rápido
+CACHE_TTL_PENDING = 30   # tickets pendientes por analista
+CACHE_TTL_RESOLVED = 60  # resueltos hoy: cambian poco
 
 # Lectura: webservice "oneseq" (TicketSearch, TicketGet)
 BASE_URL = OTRS_API["base_url"]
@@ -139,30 +186,33 @@ def _normalize_ticket(t):
 def get_new_tickets(page=1, per_page=150):
     """
     Devuelve tickets en estado 'new' de la cola 'Incidentes-SOC' con paginación.
-    Retorna (tickets, total_count).
+    Retorna (tickets, total_count).  Resultado cacheado durante CACHE_TTL_NEW s.
     """
-    year = datetime.now().year
-    all_ids = _search_tickets(
-        States="new",
-        Types="Incident",
-        Queues="Incidentes-SOC",
-        SortBy="Age",
-        OrderBy="Up",
-        TicketCreateTimeNewerDate=f"{year}-01-01 00:00:00",
-    )
+    cache_key = "new_tickets"
+    cached = _cache.get(cache_key)
+    if cached is not None:
+        all_tickets, total = cached
+    else:
+        year = datetime.now().year
+        all_ids = _search_tickets(
+            States="new",
+            Types="Incident",
+            Queues="Incidentes-SOC",
+            SortBy="Age",
+            OrderBy="Up",
+            TicketCreateTimeNewerDate=f"{year}-01-01 00:00:00",
+        )
+        total = len(all_ids)
+        if all_ids:
+            raw_tickets = _get_tickets_detail(all_ids)
+            all_tickets = [_normalize_ticket(t) for t in raw_tickets]
+            all_tickets.sort(key=lambda t: t["create_time"] or datetime.min, reverse=True)
+        else:
+            all_tickets = []
+        _cache.set(cache_key, (all_tickets, total), CACHE_TTL_NEW)
 
-    total = len(all_ids)
     offset = (page - 1) * per_page
-    page_ids = all_ids[offset : offset + per_page]
-
-    if not page_ids:
-        return [], total
-
-    raw_tickets = _get_tickets_detail(page_ids)
-    tickets = [_normalize_ticket(t) for t in raw_tickets]
-    tickets.sort(key=lambda t: t["create_time"] or datetime.min, reverse=True)
-
-    return tickets, total
+    return all_tickets[offset:offset + per_page], total
 
 
 def assign_tickets(ticket_ids, analyst_login, new_state="pending reminder"):
@@ -196,6 +246,9 @@ def assign_tickets(ticket_ids, analyst_login, new_state="pending reminder"):
             errors.append(f"#{tid}: {e}")
 
     assigned = len(assigned_ids)
+    # Invalidar caches tras asignación (tickets cambian de estado/owner)
+    if assigned_ids:
+        _cache.invalidate("new_tickets", "pending_", "resolved_")
     if errors:
         return assigned > 0, f"{assigned} asignado(s). Errores: {'; '.join(errors)}", assigned_ids
     return True, f"{assigned} ticket(s) asignados a {analyst_login}.", assigned_ids
@@ -215,8 +268,15 @@ def get_all_states():
 def get_analyst_pending_tickets(analysts):
     """
     Devuelve los tickets en 'pending reminder' asignados a cada analista N1.
-    Requiere TicketSearch configurado en el webservice.
+    Resultado cacheado durante CACHE_TTL_PENDING s.
     """
+    # Cache key basado en el conjunto de analistas solicitados
+    analysts_key = ",".join(sorted(analysts))
+    cache_key = f"pending_{analysts_key}"
+    cached = _cache.get(cache_key)
+    if cached is not None:
+        return cached
+
     year = datetime.now().year
     result = {}
     for a in analysts:
@@ -269,16 +329,21 @@ def get_analyst_pending_tickets(analysts):
     except Exception:
         pass
 
+    _cache.set(cache_key, result, CACHE_TTL_PENDING)
     return result
 
 
 def get_analyst_resolved_today(analysts):
     """
     Devuelve tickets cerrados/descartados hoy por cada analista.
-    Busca en estados: closed successful (notificado a cliente) y merged (descartado/no aplica).
-    Retorna {email: {closed: int, discarded: int, tickets: [...]}}.
-    Cada ticket incluye: resolution_minutes, close_state.
+    Resultado cacheado durante CACHE_TTL_RESOLVED s.
     """
+    analysts_key = ",".join(sorted(analysts))
+    cache_key = f"resolved_{analysts_key}"
+    cached = _cache.get(cache_key)
+    if cached is not None:
+        return cached
+
     today = datetime.now().strftime("%Y-%m-%d")
     result = {}
     for a in analysts:
@@ -344,6 +409,7 @@ def get_analyst_resolved_today(analysts):
         except Exception:
             pass
 
+    _cache.set(cache_key, result, CACHE_TTL_RESOLVED)
     return result
 
 
@@ -501,7 +567,9 @@ def add_note_to_ticket(ticket_id, subject, body, article_type="note-internal", t
         "TicketID": ticket_id,
         "Article": article,
     }
-    return _api_patch(payload)
+    result = _api_patch(payload)
+    _cache.invalidate("pending_")
+    return result
 
 
 def resolve_ticket(ticket_id, state="descartado/no aplica", queue="Junk"):
@@ -515,4 +583,6 @@ def resolve_ticket(ticket_id, state="descartado/no aplica", queue="Junk"):
             "Queue": queue,
         },
     }
-    return _api_patch(payload)
+    result = _api_patch(payload)
+    _cache.invalidate("pending_", "resolved_", "new_tickets")
+    return result

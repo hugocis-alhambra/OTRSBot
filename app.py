@@ -2763,8 +2763,17 @@ def api_auto_assign():
 
 @app.route("/api/health-check")
 def api_health_check():
-    """Comprueba si la API de OTRS está operativa (un solo check rápido)."""
+    """Comprueba el estado completo del sistema: OTRS API, worker, cache, config."""
     import requests as _req
+    from db import _cache
+
+    health = {
+        "ok": True,
+        "timestamp": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+        "checks": {},
+    }
+
+    # 1. OTRS Read API
     try:
         t0 = time.time()
         params = {"UserLogin": OTRS_API["user"], "Password": OTRS_API["password"],
@@ -2772,11 +2781,88 @@ def api_health_check():
         r = _req.get(f"{OTRS_API['base_url']}/TicketSearch/_",
                      params=params, timeout=10, verify=False)
         ms = int((time.time() - t0) * 1000)
-        if r.status_code == 200:
-            return jsonify({"ok": True, "ms": ms})
-        return jsonify({"ok": False, "error": f"HTTP {r.status_code}", "ms": ms})
+        health["checks"]["otrs_read"] = {
+            "ok": r.status_code == 200, "ms": ms,
+            "url": OTRS_API["base_url"].split("/nph-genericinterface")[0],
+        }
     except Exception as e:
-        return jsonify({"ok": False, "error": str(e)[:150]})
+        health["checks"]["otrs_read"] = {"ok": False, "error": str(e)[:100]}
+        health["ok"] = False
+
+    # 2. OTRS Write API
+    try:
+        from config import OTRS_API_WRITE
+        t0 = time.time()
+        # Just test connectivity — HEAD-like minimal request
+        r = _req.get(f"{OTRS_API_WRITE['base_url']}/TicketSearch/_",
+                     params={"UserLogin": OTRS_API_WRITE["user"],
+                             "Password": OTRS_API_WRITE["password"],
+                             "Limit": 1, "States": "new"},
+                     timeout=10, verify=False)
+        ms = int((time.time() - t0) * 1000)
+        health["checks"]["otrs_write"] = {"ok": r.status_code == 200, "ms": ms}
+    except Exception as e:
+        health["checks"]["otrs_write"] = {"ok": False, "error": str(e)[:100]}
+
+    # 3. Auto-assign worker
+    with auto_assign_lock:
+        enabled = auto_assign_state["enabled"]
+        last_log = auto_assign_state["log"][0] if auto_assign_state["log"] else None
+        stopped_msg = auto_assign_state.get("stopped_msg")
+    health["checks"]["auto_assign"] = {
+        "enabled": enabled,
+        "stopped_msg": stopped_msg,
+        "last_activity": last_log,
+    }
+
+    # 4. Analysts
+    analysts = get_analysts()
+    available = get_available_analysts()
+    health["checks"]["analysts"] = {
+        "total": len(analysts),
+        "available": len(available),
+        "on_vacation": len(analysts) - len(available),
+    }
+
+    # 5. Cache stats
+    with _cache._lock:
+        total_keys = len(_cache._store)
+        valid_keys = sum(1 for _, (_, exp) in _cache._store.items() if time.time() <= exp)
+    health["checks"]["cache"] = {
+        "total_entries": total_keys,
+        "valid_entries": valid_keys,
+    }
+
+    # 6. Work hours
+    health["checks"]["work_hours"] = {
+        "in_hours": is_work_hours(),
+        "config": {
+            "start": get_config()["work_start"],
+            "end": get_config()["work_end"],
+            "end_fri": get_config()["work_end_fri"],
+        },
+    }
+
+    # 7. Schedule
+    schedule = get_current_schedule()
+    if schedule:
+        health["checks"]["schedule"] = {
+            "loaded": not schedule.get("error"),
+            "error": schedule.get("error"),
+            "week": schedule.get("week"),
+            "year": schedule.get("year"),
+        }
+
+    # 8. Uptime
+    health["checks"]["uptime"] = {
+        "worker_alive": _worker.is_alive(),
+    }
+
+    # Overall status
+    if not health["checks"].get("otrs_read", {}).get("ok"):
+        health["ok"] = False
+
+    return jsonify(health)
 
 
 # ── Workspace (espacio de trabajo por analista) ──────────────────────────────
@@ -2875,10 +2961,11 @@ def api_resolve_ticket(ticket_id):
     """Descarta un ticket: añade nota + cambia estado a descartado/no aplica + cola Junk."""
     data = request.get_json(silent=True) or {}
     note_body = data.get("note", "").strip()
+    subject = data.get("subject", "Triaje BOT-OTRS (semiautomático)").strip()
     from_addr = _resolve_from_addr(data.get("from", "").strip())
     try:
         if note_body:
-            add_note_to_ticket(ticket_id, "Triaje BOT-OTRS (semiautomático)", note_body, from_addr=from_addr)
+            add_note_to_ticket(ticket_id, subject, note_body, from_addr=from_addr)
         result = resolve_ticket(ticket_id)
         if result.get("TicketID"):
             return jsonify({"ok": True})

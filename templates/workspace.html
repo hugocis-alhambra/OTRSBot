@@ -186,19 +186,32 @@
             text-decoration: none; transition: background 0.15s;
         }
         .badge-stellar:hover { background: var(--primary-dark); }
+        .badge-delfos {
+            display: inline-flex; align-items: center; gap: 4px;
+            padding: 2px 10px; border-radius: 12px; font-size: 0.75rem;
+            font-weight: 600; color: #fff; text-decoration: none;
+            transition: background 0.15s;
+        }
+        .badge-delfos-case { background: #2f3c56; }
+        .badge-delfos-case:hover { background: #263248; }
+        .badge-delfos-alerts { background: #447680; }
+        .badge-delfos-alerts:hover { background: #3a6670; }
+        .badge-delfos-inv { background: #59b0ab; }
+        .badge-delfos-inv:hover { background: #4a9e99; }
 
         /* Resolve modal */
         .modal-overlay {
             display: none; position: fixed; inset: 0; background: rgba(30,30,30,0.55);
             backdrop-filter: blur(3px); -webkit-backdrop-filter: blur(3px);
             z-index: 1000; justify-content: center; align-items: center;
+            overflow-y: auto; padding: 24px 0;
         }
         .modal-overlay.open { display: flex; }
         .modal-box {
             background: var(--bg-card); border-radius: 16px; padding: 0;
             width: 95%; max-width: 560px; box-shadow: 0 20px 60px rgba(0,0,0,0.25);
             max-height: 90vh; overflow-y: auto; border: 1px solid var(--border-light);
-            animation: modalIn 0.2s ease-out;
+            animation: modalIn 0.2s ease-out; overscroll-behavior: contain;
         }
         @keyframes modalIn { from { opacity: 0; transform: scale(0.95) translateY(10px); } to { opacity: 1; transform: none; } }
         .modal-header {
@@ -248,6 +261,28 @@
         }
         .textarea-action-btn:hover { background: var(--primary); color: #fff; }
         .textarea-action-btn.copied { background: #2e7d32; color: #fff; }
+        .json-paste-wrap {
+            position: relative; border: 1px dashed var(--border); border-radius: 10px;
+            background: repeating-linear-gradient(0deg, transparent, transparent 23px, var(--border-light) 23px, var(--border-light) 24px);
+            transition: border-color 0.15s, background 0.15s;
+        }
+        .json-paste-wrap:focus-within {
+            border-style: solid; border-color: var(--accent);
+            background: var(--bg);
+        }
+        .json-paste-wrap textarea {
+            width: 100%; height: 80px; border: none; padding: 10px 14px;
+            font-family: 'Cascadia Code', 'Fira Code', Consolas, monospace;
+            font-size: 0.76rem; line-height: 24px; resize: vertical;
+            outline: none; background: transparent; color: var(--text);
+        }
+        .json-paste-hint {
+            position: absolute; bottom: 8px; right: 10px;
+            font-size: 0.7rem; color: var(--text-muted); opacity: 0.7;
+            display: flex; align-items: center; gap: 4px; pointer-events: none;
+            transition: opacity 0.2s;
+        }
+        .json-paste-wrap:focus-within .json-paste-hint { opacity: 0; }
         .modal-footer {
             padding: 16px 26px; border-top: 1px solid var(--border-light);
             display: flex; align-items: center; justify-content: space-between; gap: 10px;
@@ -520,6 +555,7 @@
                             <span class="ticket-badge badge-state">{{ t.state }}</span>
                             <a href="https://otrs.alhambra-eidos.es/otrs/index.pl?Action=AgentTicketZoom;TicketID={{ t.ticket_id }}" target="_blank" rel="noopener" class="badge-stellar" style="background:var(--accent);"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>OTRS</a>
                             <span id="stellar-badge-{{ t.ticket_id }}"></span>
+                            <span id="delfos-badges-{{ t.ticket_id }}" data-title="{{ t.title|e }}"></span>
                         </div>
                         <div class="ticket-card-actions">
                             <button class="ws-btn ws-btn-secondary ws-btn-sm" onclick="toggleArticles({{ t.ticket_id }})">
@@ -580,9 +616,26 @@
                     <label>Plantilla</label>
                     <div class="template-chips" id="templateChips"></div>
                 </div>
+                <div class="field-group" id="jsonPasteField" style="display:none;">
+                    <label>
+                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:-2px;margin-right:4px;"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+                        JSON del evento
+                    </label>
+                    <div class="json-paste-wrap">
+                        <textarea id="jsonPasteArea" placeholder='{ "pega aquí el JSON del evento..." }' spellcheck="false"></textarea>
+                        <div class="json-paste-hint" id="jsonPasteHint">
+                            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+                            Ctrl+V para pegar
+                        </div>
+                    </div>
+                </div>
                 <div class="field-group" id="placeholderFields" style="display:none;">
                     <label>Variables de la plantilla</label>
                     <div id="placeholderInputs" class="placeholder-inputs"></div>
+                </div>
+                <div class="field-group">
+                    <label>Asunto</label>
+                    <input type="text" id="resolveSubject" value="Triaje BOT-OTRS (semiautomático)" style="width:100%;padding:9px 12px;border:1px solid var(--border);border-radius:8px;font-size:0.85rem;font-family:inherit;background:var(--bg);color:var(--text);outline:none;transition:border-color .15s;" onfocus="this.style.borderColor='var(--accent)'" onblur="this.style.borderColor='var(--border)'">
                 </div>
                 <div class="field-group">
                     <label>Nota de resoluci&oacute;n</label>
@@ -624,6 +677,30 @@
     let currentResolveTitle = null;
     let currentTemplate = null;
     const articlesCache = {};  // {ticketId: [articles]}
+
+    // ── Delfos badges ──
+    (function() {
+        document.querySelectorAll('[id^="delfos-badges-"]').forEach(function(span) {
+            var title = span.dataset.title || '';
+            var m = title.match(/Case\s*#(\d+)/i);
+            if (!m) return;
+            var caseId = m[1];
+            var base = 'https://soc.oneseq.es';
+            span.innerHTML =
+                '<a href="' + base + '/cases/management/' + caseId + '" target="_blank" rel="noopener" class="badge-delfos badge-delfos-case">' +
+                    '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>' +
+                    'Caso' +
+                '</a>' +
+                '<a href="' + base + '/alerts?case=' + caseId + '" target="_blank" rel="noopener" class="badge-delfos badge-delfos-alerts">' +
+                    '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>' +
+                    'Alertas' +
+                '</a>' +
+                '<a href="' + base + '/investigator/main" target="_blank" rel="noopener" class="badge-delfos badge-delfos-inv">' +
+                    '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>' +
+                    'Investigator' +
+                '</a>';
+        });
+    })();
 
     // ── Filter tickets (group-aware) ──
     function filterTickets() {
@@ -940,6 +1017,8 @@
         document.querySelectorAll('.template-chip').forEach(c => c.classList.remove('active'));
         document.getElementById('placeholderFields').style.display = 'none';
         document.getElementById('placeholderInputs').innerHTML = '';
+        document.getElementById('jsonPasteField').style.display = 'none';
+        document.getElementById('jsonPasteArea').value = '';
         document.getElementById('resolveModal').classList.add('open');
 
         // Auto-suggest template based on ticket title and VT results
@@ -947,6 +1026,12 @@
         if (titleLower.includes('internal firewall denial')) {
             const chip = document.querySelector('.template-chip[data-tpl-id="fw_internal"]');
             if (chip) useTemplate('fw_internal', chip);
+        } else if (titleLower.includes('sensitive') && titleLower.includes('network share')) {
+            const chip = document.querySelector('.template-chip[data-tpl-id="sensitive_share"]');
+            if (chip) useTemplate('sensitive_share', chip);
+        } else if (titleLower.includes('sharing policy changed')) {
+            const chip = document.querySelector('.template-chip[data-tpl-id="o365_sharing"]');
+            if (chip) useTemplate('o365_sharing', chip);
         } else {
             const vtContainer = document.getElementById('vt-results-' + ticketId);
             if (vtContainer) {
@@ -988,7 +1073,12 @@
         if (btn) btn.classList.add('active');
         const phFields = document.getElementById('placeholderFields');
         const phInputs = document.getElementById('placeholderInputs');
+        const jsonField = document.getElementById('jsonPasteField');
+        const jsonArea = document.getElementById('jsonPasteArea');
         phInputs.innerHTML = '';
+        jsonField.style.display = 'none';
+        jsonArea.value = '';
+        jsonArea.oninput = null;
         if (tplId === 'custom') {
             phFields.style.display = 'none';
             document.getElementById('resolveNote').value = '';
@@ -1020,11 +1110,48 @@
             });
             phInputs.innerHTML = html;
             phFields.style.display = '';
+            // Show JSON paste area if template has json_map
+            if (tpl.json_map) {
+                jsonField.style.display = '';
+                jsonArea.oninput = function() { parseJsonIntoPlaceholders(tpl); };
+            }
             updateTemplateText();
         } else {
             phFields.style.display = 'none';
             document.getElementById('resolveNote').value = tpl.text;
         }
+    }
+
+    function resolveJsonPath(obj, pathExpr) {
+        var parts = pathExpr.split('|');
+        var path = parts[0];
+        var val = path.split('.').reduce(function(o, k) { return o && o[k] !== undefined ? o[k] : ''; }, obj);
+        val = String(val || '');
+        // Apply transforms: |after:text
+        for (var i = 1; i < parts.length; i++) {
+            var tr = parts[i];
+            if (tr.indexOf('after:') === 0) {
+                var needle = tr.substring(6);
+                var idx = val.indexOf(needle);
+                if (idx >= 0) val = val.substring(idx + needle.length);
+            }
+        }
+        return val;
+    }
+
+    function parseJsonIntoPlaceholders(tpl) {
+        const raw = document.getElementById('jsonPasteArea').value.trim();
+        if (!raw) return;
+        try {
+            var parsed = JSON.parse(raw);
+        } catch(e) { return; }
+        var map = tpl.json_map || {};
+        Object.keys(map).forEach(function(ph) {
+            var val = resolveJsonPath(parsed, map[ph]);
+            var input = document.querySelector('#placeholderInputs .ph-input[data-ph="' + ph + '"]');
+            if (input && val) input.value = val;
+        });
+        updateTemplateText();
     }
 
     function updateTemplateText() {
@@ -1162,6 +1289,7 @@
     function doResolve() {
         if (!currentResolveTicketId) return;
         const note = document.getElementById('resolveNote').value.trim();
+        const subject = (document.getElementById('resolveSubject').value || '').trim() || 'Triaje BOT-OTRS (semiautomático)';
         const setResolve = document.getElementById('chkResolve').checked;
         const btn = document.getElementById('btnResolve');
         btn.disabled = true;
@@ -1172,7 +1300,7 @@
             fetch('/api/workspace/ticket/' + currentResolveTicketId + '/resolve', {
                 method: 'POST',
                 headers: {'Content-Type': 'application/json'},
-                body: JSON.stringify({note: buildReportHtml(note), from: '{{ selected or "" }}'})
+                body: JSON.stringify({note: buildReportHtml(note), from: '{{ selected or "" }}', subject: subject})
             })
             .then(r => r.json())
             .then(data => {
@@ -1242,7 +1370,7 @@
             fetch('/api/workspace/ticket/' + currentResolveTicketId + '/note', {
                 method: 'POST',
                 headers: {'Content-Type': 'application/json'},
-                body: JSON.stringify({subject: 'Triaje BOT-OTRS (semiautomático)', body: buildReportHtml(note), from: '{{ selected or "" }}'})
+                body: JSON.stringify({subject: subject, body: buildReportHtml(note), from: '{{ selected or "" }}'})
             })
             .then(r => r.json())
             .then(data => {
