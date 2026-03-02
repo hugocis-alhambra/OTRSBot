@@ -434,66 +434,6 @@ def get_tickets_with_articles(ticket_ids):
     return all_tickets
 
 
-def check_analyst_replies(analysts):
-    """
-    Comprueba qué tickets pendientes tienen respuesta/nota de un analista.
-    Un ticket se considera 'contestado' si tiene un Article con:
-      - SenderType='agent' y ArticleType='note-internal' o 'email-external'
-      - From que contenga el email del analista (o cualquier @oneseq.es / @a-e.es)
-    Retorna {email: {total_pending, replied, unreplied, replied_ids: []}}.
-    """
-    year = datetime.now().year
-    result = {}
-    for a in analysts:
-        result[a] = {"total_pending": 0, "replied": 0, "unreplied": 0, "replied_ids": []}
-
-    try:
-        ids = _search_tickets(
-            States="pending reminder",
-            Queues="Incidentes-SOC",
-            SortBy="Age",
-            OrderBy="Up",
-            TicketCreateTimeNewerDate=f"{year}-01-01 00:00:00",
-        )
-        if not ids:
-            return result
-
-        raw = get_tickets_with_articles(ids)
-        for t in raw:
-            owner = t.get("Owner", "")
-            if owner not in result:
-                continue
-            result[owner]["total_pending"] += 1
-            tid = int(t.get("TicketID", 0))
-
-            # Revisar artículos
-            articles = t.get("Article", [])
-            if isinstance(articles, dict):
-                articles = [articles]
-
-            has_reply = False
-            for art in articles:
-                sender_type = art.get("SenderType", "")
-                art_type = art.get("ArticleType", "")
-                # Un agente ha escrito una nota interna o email externo
-                if sender_type == "agent" and art_type in ("note-internal", "note-external", "email-external", "phone"):
-                    from_addr = art.get("From", "").lower()
-                    # Excluir artículos automáticos del sistema (morato, bbdd notification)
-                    if "morato" not in from_addr and "bbdd" not in from_addr and "notification" not in from_addr:
-                        has_reply = True
-                        break
-
-            if has_reply:
-                result[owner]["replied"] += 1
-                result[owner]["replied_ids"].append(tid)
-            else:
-                result[owner]["unreplied"] += 1
-    except Exception:
-        pass
-
-    return result
-
-
 # ─── Workspace: tickets de un analista con artículos ─────────────────────────
 
 def get_owner_tickets(owner_email):
@@ -540,7 +480,7 @@ def get_owner_tickets(owner_email):
     return tickets
 
 
-def add_note_to_ticket(ticket_id, subject, body, article_type="note-internal", time_unit=15, from_addr=""):
+def add_note_to_ticket(ticket_id, subject, body, article_type="note-internal", time_unit=0, from_addr=""):
     """
     Añade una nota interna a un ticket via la API BDNOTIF (UpdateTicket).
     body puede ser HTML directo (si empieza con '<') o texto plano (se envuelve).

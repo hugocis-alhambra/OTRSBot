@@ -12,7 +12,7 @@ from functools import wraps
 
 from flask import Flask, render_template, request, jsonify, redirect, url_for, Response, session
 from db import get_new_tickets, assign_tickets, get_all_states, get_analyst_pending_tickets, get_analyst_resolved_today, get_owner_tickets, add_note_to_ticket, resolve_ticket
-from config import N1_ANALYSTS, WEB_PORT, OTRS_API, FLASK_DEBUG, TEAMS_WEBHOOK_URL, TEAMS_MONITOR_URL, TEAMS_SETUP_URL, SMTP_CONFIG, AUTH_USER, AUTH_PASSWORD, SECRET_KEY, VT_API_KEY
+from config import N1_ANALYSTS, WEB_PORT, OTRS_API, FLASK_DEBUG, TEAMS_WEBHOOK_URL, TEAMS_MONITOR_URL, TEAMS_SETUP_URL, SMTP_CONFIG, AUTH_USER, AUTH_PASSWORD, SECRET_KEY, VT_API_KEY, STELLAR_URL, STELLAR_USERNAME, STELLAR_API_KEY
 from schedule import parse_schedule, auto_detect_names, HAS_OPENPYXL
 import requests as http_requests
 import smtplib
@@ -23,6 +23,16 @@ app = Flask(__name__)
 app.secret_key = SECRET_KEY
 app.config["SESSION_COOKIE_HTTPONLY"] = True
 app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
+
+# ── Stellar Cyber API client (lazy init) ──
+_stellar_api = None
+
+def _get_stellar():
+    global _stellar_api
+    if _stellar_api is None and STELLAR_URL and STELLAR_API_KEY:
+        from stellar_api import StellarCyberAPI
+        _stellar_api = StellarCyberAPI(STELLAR_URL, STELLAR_USERNAME, STELLAR_API_KEY)
+    return _stellar_api
 
 
 # ── Auth ──
@@ -49,6 +59,14 @@ def check_auth():
         return redirect(url_for("login"))
 
 
+@app.after_request
+def no_cache_authenticated(response):
+    """Evita que el navegador cachee páginas autenticadas (para que logout funcione)."""
+    if not request.path.startswith("/static/"):
+        response.headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
+    return response
+
+
 @app.route("/login", methods=["GET", "POST"])
 def login():
     if request.method == "GET":
@@ -68,7 +86,13 @@ def login():
 @app.route("/logout")
 def logout():
     session.clear()
-    return redirect(url_for("login"))
+    resp = redirect(url_for("login"))
+    resp.delete_cookie(
+        app.config.get("SESSION_COOKIE_NAME", "session"),
+        path=app.config.get("SESSION_COOKIE_PATH", "/"),
+    )
+    resp.headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
+    return resp
 
 
 @app.route("/healthz")
@@ -2893,8 +2917,10 @@ def workspace_view():
         tickets=tickets,
         error=error,
         vt_available=bool(VT_API_KEY),
+        stellar_available=bool(STELLAR_URL and STELLAR_API_KEY),
         logo_b64=logo_b64,
         ws_templates=_load_settings().get("templates", []),
+        stellar_users=_load_settings().get("stellar_users", {}),
     )
 
 
@@ -3013,6 +3039,122 @@ def api_virustotal_check(ip):
         })
     except Exception as e:
         return jsonify({"error": str(e)}), 500
+
+
+# ── Stellar Cyber API ────────────────────────────────────────────────────────
+
+@app.route("/api/workspace/stellar/case/<case_id>")
+def api_stellar_case(case_id):
+    """Devuelve datos del caso Stellar + alertas."""
+    stellar = _get_stellar()
+    if not stellar:
+        return jsonify({"error": "Stellar Cyber no configurado"}), 503
+    try:
+        case = stellar.get_case(case_id)
+        alerts = stellar.get_case_alerts(case_id, limit=200)
+        return jsonify({"ok": True, "case": case, "alerts": alerts})
+    except Exception as e:
+        return jsonify({"error": str(e)}), 500
+
+
+@app.route("/api/workspace/stellar/case/<case_id>", methods=["PUT"])
+def api_stellar_update_case(case_id):
+    """Actualiza un caso Stellar (status, assignee, resolution)."""
+    stellar = _get_stellar()
+    if not stellar:
+        return jsonify({"error": "Stellar Cyber no configurado"}), 503
+    data = request.get_json(silent=True) or {}
+    updates = {}
+    if "status" in data:
+        valid_statuses = {"New", "In Progress", "Resolved", "Cancelled", "Escalated"}
+        if data["status"] not in valid_statuses:
+            return jsonify({"error": f"Status inválido. Válidos: {valid_statuses}"}), 400
+        updates["status"] = data["status"]
+    if "resolution" in data:
+        valid_res = {"", "False Positive", "Benign", "True Positive"}
+        if data["resolution"] not in valid_res:
+            return jsonify({"error": f"Resolution inválido. Válidos: {valid_res}"}), 400
+        updates["resolution"] = data["resolution"]
+    if "assignee" in data:
+        updates["assignee"] = data["assignee"]
+    if not updates:
+        return jsonify({"error": "No hay campos para actualizar"}), 400
+    try:
+        result = stellar.update_case(case_id, updates)
+        # Update alert statuses via update_ser
+        if updates.get("status") in ("In Progress", "Resolved", "Cancelled"):
+            alert_status = {"In Progress": "In Progress", "Resolved": "Closed", "Cancelled": "Closed"}.get(updates["status"], updates["status"])
+            try:
+                stellar.assign_case_alerts(case_id, status=alert_status)
+            except Exception as e:
+                import logging
+                logging.getLogger(__name__).warning("assign_case_alerts failed: %s", e)
+        return jsonify({"ok": True, "case": result})
+    except Exception as e:
+        return jsonify({"error": str(e)}), 500
+
+
+@app.route("/api/workspace/stellar/resolve", methods=["POST"])
+def api_stellar_resolve_combined():
+    """Resolución combinada: cierra caso en Stellar + nota + cierra ticket OTRS."""
+    data = request.get_json(silent=True) or {}
+    ticket_id = data.get("ticket_id")
+    case_id = data.get("case_id", "").strip()
+    resolution = data.get("resolution", "False Positive")
+    assignee = data.get("assignee", "").strip()
+    comment = data.get("comment", "").strip()
+    note_body = data.get("note", "").strip()
+    subject = data.get("subject", "Triaje BOT-OTRS (semiautomático)").strip()
+    from_addr = _resolve_from_addr(data.get("from", "").strip())
+
+    if not ticket_id:
+        return jsonify({"error": "ticket_id requerido"}), 400
+
+    errors = []
+
+    # 1. Close Stellar case (if case_id provided)
+    if case_id:
+        stellar = _get_stellar()
+        if stellar:
+            try:
+                updates = {
+                    "status": "Resolved",
+                    "resolution": resolution,
+                }
+                if assignee:
+                    updates["assignee"] = assignee
+                stellar.update_case(case_id, updates)
+                # Close alerts too
+                try:
+                    stellar.assign_case_alerts(case_id, status="Closed")
+                except Exception as exc:
+                    import logging
+                    logging.getLogger(__name__).warning("assign_case_alerts on resolve failed: %s", exc)
+            except Exception as e:
+                errors.append(f"Stellar: {e}")
+            # Add comment to Stellar case
+            if comment:
+                try:
+                    stellar.add_comment(case_id, comment)
+                except Exception as e:
+                    errors.append(f"Stellar comment: {e}")
+
+    # 3. Resolve OTRS ticket
+    try:
+        resolve_ticket(ticket_id)
+    except Exception as e:
+        errors.append(f"Resolver OTRS: {e}")
+
+    if errors:
+        return jsonify({"ok": False, "errors": errors}), 500
+    return jsonify({"ok": True})
+
+
+@app.route("/api/workspace/stellar/users")
+def api_stellar_users():
+    """Devuelve el mapa de analistas → user_id de Stellar."""
+    settings = _load_settings()
+    return jsonify(settings.get("stellar_users", {}))
 
 
 @app.route("/settings")
@@ -3669,14 +3811,7 @@ def _process_reminders():
                             except ValueError:
                                 pass
                     if not client_replied:
-                        # Send the auto-note
-                        from_addr = _resolve_from_addr(info.get("analyst", ""))
-                        add_note_to_ticket(
-                            int(tid),
-                            "Recordatorio automático — Sin respuesta 24h",
-                            REMINDER_NOTE_TEXT,
-                            from_addr=from_addr,
-                        )
+                        # Auto-close without adding note
                         resolve_ticket(int(tid))
                         print(f"[Reminder] Auto-closed ticket {tid} — no client response in 24h biz")
                     else:

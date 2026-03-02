@@ -1115,7 +1115,7 @@ input[type="checkbox"] { width: 17px; height: 17px; accent-color: var(--accent);
    LOGIN — Iniciar Sesión
    ══════════════════════════════════════════════════════════════════════ */
 
-.login-wrapper { width: 100%; max-width: 420px; padding: 20px; }
+.login-wrapper { width: 100%; max-width: 420px; padding: 20px; margin: 0 auto; display: flex; align-items: center; justify-content: center; min-height: 100vh; }
 .login-card { background: var(--bg-card); border-radius: 16px; box-shadow: var(--shadow-lg); border: 1px solid var(--border); overflow: hidden; }
 .login-header { background: var(--bg-header); padding: 32px 32px 28px; text-align: center; }
 .login-logo { height: 56px; border-radius: 12px; background: #fff; padding: 6px; margin-bottom: 16px; }

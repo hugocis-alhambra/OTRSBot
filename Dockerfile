@@ -15,7 +15,11 @@ LABEL maintainer="SOC Team" \
 # Instalar solo lo estrictamente necesario en runtime
 RUN apt-get update && apt-get install -y --no-install-recommends \
         curl \
+        tzdata \
     && rm -rf /var/lib/apt/lists/*
+
+# Zona horaria
+ENV TZ=Europe/Madrid
 
 # Copiar dependencias preinstaladas desde el builder
 COPY --from=builder /install /usr/local
@@ -23,7 +27,7 @@ COPY --from=builder /install /usr/local
 WORKDIR /app
 
 # Copiar código fuente
-COPY app.py config.py db.py schedule.py ./
+COPY app.py config.py db.py schedule.py stellar_api.py ./
 COPY templates/ templates/
 COPY static/ static/
 COPY .env.example .env.example

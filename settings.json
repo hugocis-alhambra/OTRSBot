@@ -46,6 +46,9 @@
       "Luis Ramos Sánchez": "luis.ramos@oneseq.es"
     }
   },
+  "stellar_users": {
+    "hugo.cisneros@oneseq.es": "c282c97e107c47f0baa7ff3e72c3f759"
+  },
   "templates": [
     {
       "id": "fw_clean",

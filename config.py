@@ -50,3 +50,8 @@ VT_API_KEY = os.environ.get("VT_API_KEY", "").strip()
 AUTH_USER = os.environ.get("AUTH_USER", "admin").strip()
 AUTH_PASSWORD = os.environ.get("AUTH_PASSWORD", "otrsbot2026").strip()
 SECRET_KEY = os.environ.get("SECRET_KEY", "change-me-in-production").strip()
+
+# Stellar Cyber
+STELLAR_URL = os.environ.get("STELLAR_URL", "").strip()
+STELLAR_USERNAME = os.environ.get("STELLAR_USERNAME", "").strip()
+STELLAR_API_KEY = os.environ.get("STELLAR_API_KEY", "").strip()

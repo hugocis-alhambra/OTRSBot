@@ -7,6 +7,11 @@ services:
       - "${WEB_PORT:-5050}:5050"
     env_file:
       - .env
+    environment:
+      - TZ=Europe/Madrid
+    dns:
+      - 8.8.8.8
+      - 8.8.4.4
     volumes:
       # Datos persistentes
       - ./historico:/app/historico

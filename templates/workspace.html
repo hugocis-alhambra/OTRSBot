@@ -339,6 +339,41 @@
             text-decoration: none; transition: background 0.15s;
         }
         .badge-stellar:hover { background: var(--primary-dark); }
+        /* Stellar action buttons */
+        .stellar-action-bar {
+            display: flex; align-items: center; gap: 8px; margin-top: 10px;
+            padding-top: 10px; border-top: 1px solid var(--border);
+        }
+        .btn-stellar-take {
+            display: inline-flex; align-items: center; gap: 5px;
+            padding: 5px 14px; border-radius: 8px; font-size: 0.78rem;
+            font-weight: 600; border: 1px solid #1565c0; background: #e3f2fd;
+            color: #1565c0; cursor: pointer; transition: all 0.15s;
+        }
+        .btn-stellar-take:hover { background: #bbdefb; }
+        .btn-stellar-take:disabled { opacity: 0.5; cursor: not-allowed; }
+        .btn-stellar-take.taken {
+            background: #1565c0; color: #fff; border-color: #1565c0;
+        }
+        .stellar-status-live {
+            display: inline-flex; align-items: center; gap: 4px;
+            padding: 2px 10px; border-radius: 10px; font-size: 0.72rem;
+            font-weight: 600;
+        }
+        .stellar-status-new { background: #e3f2fd; color: #1565c0; }
+        .stellar-status-inprogress { background: #fff3e0; color: #e65100; }
+        .stellar-status-resolved { background: #e8f5e9; color: #2e7d32; }
+        .stellar-status-cancelled { background: #fce4ec; color: #c62828; }
+        .stellar-status-escalated { background: #f3e5f5; color: #6a1b9a; }
+        /* Stellar resolution row in modal */
+        .stellar-resolve-row {
+            display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+        }
+        .stellar-resolve-row select {
+            padding: 4px 8px; border: 1px solid var(--border); border-radius: 6px;
+            font-size: 0.8rem; background: var(--bg); color: var(--text);
+            font-family: inherit;
+        }
         .badge-delfos {
             display: inline-flex; align-items: center; gap: 4px;
             padding: 2px 10px; border-radius: 12px; font-size: 0.75rem;
@@ -701,6 +736,7 @@
                     <svg class="group-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"/></svg>
                     <span class="ticket-group-title">{{ group.grouper }}</span>
                     <span class="ticket-group-count">{{ group.list|length }}</span>
+
                 </div>
                 <div class="ticket-group-body">
                     {% for t in group.list %}
@@ -830,6 +866,17 @@
                         <input type="checkbox" id="chkResolve" checked style="accent-color:var(--accent);width:15px;height:15px;">
                         Descartar + Junk
                     </label>
+                    <div id="stellarResolveRow" class="stellar-resolve-row" style="display:none;margin-left:12px;">
+                        <label style="margin:0;font-size:0.8rem;font-weight:500;display:flex;align-items:center;gap:6px;color:#1565c0;text-transform:none;letter-spacing:0;cursor:pointer;">
+                            <input type="checkbox" id="chkStellar" checked style="accent-color:#1565c0;width:15px;height:15px;">
+                            Cerrar en Stellar
+                        </label>
+                        <select id="stellarResolution">
+                            <option value="False Positive">False Positive</option>
+                            <option value="Benign">Benign</option>
+                            <option value="True Positive">True Positive</option>
+                        </select>
+                    </div>
                 </div>
                 <div class="modal-footer-right">
                     <button class="ws-btn ws-btn-secondary" onclick="closeResolveModal()">Cancelar</button>
@@ -851,7 +898,12 @@
     let currentResolveTicketNum = null;
     let currentResolveTitle = null;
     let currentTemplate = null;
+    let currentStellarCaseId = null;
     const articlesCache = {};  // {ticketId: [articles]}
+    const stellarCaseCache = {};  // {ticketId: caseId}
+    const STELLAR_AVAILABLE = {{ stellar_available | tojson }};
+    const STELLAR_USERS = {{ stellar_users | tojson }};
+    const CURRENT_ANALYST = '{{ selected or "" }}';
 
     // ── Delfos badges ──
     (function() {
@@ -1045,12 +1097,75 @@
         return html;
     }
 
+    function renderStellarCardWithActions(parsed, ticketId) {
+        let html = renderStellarCard(parsed);
+        if (!STELLAR_AVAILABLE) return html;
+        const caseId = extractStellarCaseId(ticketId);
+        if (!caseId) return html;
+        // Insert live status line before closing </div>
+        html = html.slice(0, -6); // remove last '</div>'
+        html += '<div class="stellar-action-bar">';
+        html += '<span id="stellar-live-' + ticketId + '" style="font-size:0.75rem;color:var(--text-muted);">Cargando estado...</span>';
+        html += '<button class="btn-stellar-take" id="stellar-take-' + ticketId + '" data-case-id="' + caseId + '" onclick="takeStellarCase(this)" title="Tomar caso Stellar">';
+        html += '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="8.5" cy="7" r="4"/><line x1="20" y1="8" x2="20" y2="14"/><line x1="23" y1="11" x2="17" y2="11"/></svg>';
+        html += 'Tomar caso</button>';
+        html += '</div></div>';
+        // Fetch live status
+        setTimeout(() => {
+            fetchStellarLiveStatus(caseId, ticketId);
+        }, 100);
+        return html;
+    }
+
+    function fetchStellarLiveStatus(caseId, ticketId) {
+        fetch('/api/workspace/stellar/case/' + caseId)
+        .then(r => r.json())
+        .then(data => {
+            const el = document.getElementById('stellar-live-' + ticketId);
+            if (!el) return;
+            if (data.ok && data.case) {
+                const c = data.case;
+                const statusMap = {'New':'stellar-status-new','In Progress':'stellar-status-inprogress',
+                    'Resolved':'stellar-status-resolved','Cancelled':'stellar-status-cancelled',
+                    'Escalated':'stellar-status-escalated'};
+                const cls = statusMap[c.status] || 'stellar-status-new';
+                let info = '<span class="stellar-status-live ' + cls + '">' + escHtml(c.status) + '</span>';
+                if (c.assignee_name && c.assignee_name !== 'Unassigned') {
+                    info += ' <span style="font-size:0.72rem;color:var(--text-muted);">→ ' + escHtml(c.assignee_name) + '</span>';
+                }
+                if (c.status === 'In Progress' || c.status === 'Resolved') {
+                    // Update per-ticket take button
+                    const takeBtn = document.getElementById('stellar-take-' + ticketId);
+                    if (takeBtn) {
+                        takeBtn.innerHTML = '✓ ' + c.status;
+                        takeBtn.classList.add('taken');
+                        takeBtn.disabled = true;
+                    }
+                }
+                el.innerHTML = info;
+            } else {
+                el.textContent = '';
+            }
+        })
+        .catch(() => {
+            const el = document.getElementById('stellar-live-' + ticketId);
+            if (el) el.textContent = '';
+        });
+    }
+
     function injectStellarBadge(ticketId, articles) {
         const badge = document.getElementById('stellar-badge-' + ticketId);
         if (!badge || badge.dataset.done) return;
         for (const a of articles) {
             const parsed = parseStellarBody(a.body);
             if (parsed && parsed.stellarLink) {
+                // Extract case_id from Stellar link
+                // URL format: /cases/case-detail/{24hex} or ?case_id={24hex}
+                const caseMatch = parsed.stellarLink.match(/[?&]case_id=([a-f0-9]{24})/i)
+                    || parsed.stellarLink.match(/\/([a-f0-9]{24})(?:[?#]|$)/i);
+                if (caseMatch) {
+                    stellarCaseCache[ticketId] = caseMatch[1];
+                }
                 badge.innerHTML = '<a href="' + escHtml(parsed.stellarLink) + '" target="_blank" rel="noopener" class="badge-stellar">' +
                     '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>' +
                     'Stellar</a>';
@@ -1058,6 +1173,61 @@
                 return;
             }
         }
+    }
+
+    // ── Stellar Case Actions ──
+    function extractStellarCaseId(ticketId) {
+        // Already cached
+        if (stellarCaseCache[ticketId]) return stellarCaseCache[ticketId];
+        // Try to find from articles
+        const articles = articlesCache[ticketId] || [];
+        for (const a of articles) {
+            const parsed = parseStellarBody(a.body);
+            if (parsed && parsed.stellarLink) {
+                const m = parsed.stellarLink.match(/[?&]case_id=([a-f0-9]{24})/i)
+                    || parsed.stellarLink.match(/\/([a-f0-9]{24})(?:[?#]|$)/i);
+                if (m) { stellarCaseCache[ticketId] = m[1]; return m[1]; }
+            }
+        }
+        return null;
+    }
+
+    function takeStellarCase(btn) {
+        const caseId = btn.dataset.caseId;
+        if (!STELLAR_AVAILABLE || !caseId) return;
+        const userId = STELLAR_USERS[CURRENT_ANALYST] || '';
+        btn.disabled = true;
+        btn.innerHTML = 'Tomando...';
+        const payload = {status: 'In Progress'};
+        if (userId) payload.assignee = userId;
+        fetch('/api/workspace/stellar/case/' + caseId, {
+            method: 'PUT',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify(payload)
+        })
+        .then(r => r.json())
+        .then(data => {
+            if (data.ok) {
+                btn.innerHTML = '✓ In Progress';
+                btn.classList.add('taken');
+                showToast('Caso Stellar tomado (caso + alertas)', 'ok');
+                // Update live status span for this ticket
+                const bar = btn.closest('.stellar-action-bar');
+                if (bar) {
+                    const liveEl = bar.querySelector('[id^="stellar-live-"]');
+                    if (liveEl) liveEl.innerHTML = '<span class="stellar-status-live stellar-status-inprogress">In Progress</span>';
+                }
+            } else {
+                btn.innerHTML = 'Error';
+                showToast('Error: ' + (data.error || ''), 'err');
+                setTimeout(() => { btn.disabled = false; btn.innerHTML = 'Tomar caso'; }, 2000);
+            }
+        })
+        .catch(e => {
+            btn.disabled = false;
+            btn.innerHTML = 'Tomar caso';
+            showToast('Error: ' + e, 'err');
+        });
     }
 
     function renderArticles(ticketId, articles) {
@@ -1135,7 +1305,7 @@
             const cleaned = stripQuotedContent(bodyText);
             const parsedStellar = parseStellarBody(cleaned);
             if (parsedStellar) {
-                html += renderStellarCard(parsedStellar);
+                html += renderStellarCardWithActions(parsedStellar, ticketId);
             } else {
                 const hasQuoted = cleaned.length < bodyText.length - 20;
                 const quotedId = 'msg-quoted-' + ticketId + '-' + idx;
@@ -1280,7 +1450,7 @@
             // Show loading state
             let html = '<div style="font-size:0.82rem;font-weight:600;margin-bottom:8px;">An&aacute;lisis VirusTotal:</div>';
             ips.forEach(ip => {
-                html += '<span class="ip-tag" id="vt-ip-' + ticketId + '-' + ip.replace(/\./g, '_') + '">' +
+                html += '<span class="ip-tag" data-ip="' + escHtml(ip) + '" id="vt-ip-' + ticketId + '-' + ip.replace(/\./g, '_') + '">' +
                     '<span class="vt-result vt-loading">&#8987;</span> ' + escHtml(ip) + '</span> ';
             });
             container.innerHTML = html;
@@ -1363,6 +1533,17 @@
         document.getElementById('jsonPasteArea').value = '';
         document.getElementById('resolveModal').classList.add('open');
 
+        // Detect Stellar case
+        currentStellarCaseId = extractStellarCaseId(ticketId);
+        const stellarRow = document.getElementById('stellarResolveRow');
+        if (currentStellarCaseId && STELLAR_AVAILABLE) {
+            stellarRow.style.display = '';
+            document.getElementById('chkStellar').checked = true;
+            document.getElementById('stellarResolution').value = 'False Positive';
+        } else {
+            stellarRow.style.display = 'none';
+        }
+
         // Auto-suggest template based on ticket title and VT results
         const titleLower = (title || '').toLowerCase();
         if (titleLower.includes('internal firewall denial')) {
@@ -1389,6 +1570,38 @@
                 }
             }
         }
+
+        // Auto-fill {x} (denial count) from Stellar case alerts API
+        if (currentStellarCaseId && (titleLower.includes('firewall denial'))) {
+            fetchStellarDenialCounts(currentStellarCaseId);
+        }
+    }
+
+    function fetchStellarDenialCounts(caseId) {
+        fetch('/api/workspace/stellar/case/' + caseId)
+        .then(r => r.json())
+        .then(data => {
+            if (!data.ok || !data.alerts || !data.alerts.length) return;
+            // Extract actual (blocked count) + srcip from each alert
+            const denials = [];
+            data.alerts.forEach(alert => {
+                const src = alert._source || alert;
+                const actual = src.actual;
+                const srcip = src.srcip || src.srcip_host || '';
+                if (actual !== undefined && actual !== null) {
+                    denials.push({count: actual, ip: srcip});
+                }
+            });
+            if (!denials.length) return;
+
+            const xInput = document.querySelector('#placeholderInputs .ph-input[data-ph="x"]');
+            if (!xInput) return;
+            // Sum all denial counts across alerts
+            const total = denials.reduce((sum, d) => sum + (Number(d.count) || 0), 0);
+            xInput.value = total;
+            updateTemplateText();
+        })
+        .catch(() => {});
     }
 
     function closeResolveModal() {
@@ -1546,7 +1759,7 @@
         if (vtContainer) {
             const tags = vtContainer.querySelectorAll('.ip-tag');
             tags.forEach(tag => {
-                const ip = tag.textContent.replace(/[^\d.]/g, '').trim();
+                const ip = tag.dataset.ip || tag.textContent.replace(/[^\d.]/g, '').trim();
                 const mal = parseInt(tag.dataset.malicious || '0');
                 const rep = tag.dataset.reported === '1';
                 let verdict = 'Limpia';
@@ -1633,23 +1846,50 @@
         const note = document.getElementById('resolveNote').value.trim();
         const subject = (document.getElementById('resolveSubject').value || '').trim() || 'Triaje BOT-OTRS (semiautomático)';
         const setResolve = document.getElementById('chkResolve').checked;
+        const closeStellar = currentStellarCaseId && document.getElementById('chkStellar').checked;
+        const stellarResolution = document.getElementById('stellarResolution').value;
         const btn = document.getElementById('btnResolve');
         btn.disabled = true;
         btn.innerHTML = '<span>Procesando...</span>';
 
+        const resetBtn = () => {
+            btn.disabled = false;
+            btn.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20 6 9 17 4 12"/></svg> Resolver';
+        };
+
         if (setResolve) {
-            // Resolve: add note + change state
-            fetch('/api/workspace/ticket/' + currentResolveTicketId + '/resolve', {
+            // Determine endpoint based on Stellar checkbox
+            let fetchUrl, fetchBody;
+            if (closeStellar) {
+                fetchUrl = '/api/workspace/stellar/resolve';
+                const analystEmail = '{{ selected or "" }}';
+                const stellarUserId = STELLAR_USERS[analystEmail] || '';
+                fetchBody = JSON.stringify({
+                    ticket_id: currentResolveTicketId,
+                    case_id: currentStellarCaseId,
+                    resolution: stellarResolution,
+                    assignee: stellarUserId,
+                    comment: note,
+                    note: '',
+                    from: analystEmail,
+                    subject: subject
+                });
+            } else {
+                fetchUrl = '/api/workspace/ticket/' + currentResolveTicketId + '/resolve';
+                fetchBody = JSON.stringify({note: '', from: '{{ selected or "" }}', subject: subject});
+            }
+
+            fetch(fetchUrl, {
                 method: 'POST',
                 headers: {'Content-Type': 'application/json'},
-                body: JSON.stringify({note: buildReportHtml(note), from: '{{ selected or "" }}', subject: subject})
+                body: fetchBody
             })
             .then(r => r.json())
             .then(data => {
-                btn.disabled = false;
-                btn.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20 6 9 17 4 12"/></svg> Resolver';
+                resetBtn();
                 if (data.ok) {
-                    showToast('Ticket resuelto correctamente', 'ok');
+                    const msg = closeStellar ? 'Ticket OTRS + caso Stellar resueltos' : 'Ticket resuelto correctamente';
+                    showToast(msg, 'ok');
                     const resolvedId = currentResolveTicketId;
                     closeResolveModal();
                     // Remove ticket card from view and open next
@@ -1702,32 +1942,19 @@
                 }
             })
             .catch(e => {
-                btn.disabled = false;
-                btn.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20 6 9 17 4 12"/></svg> Resolver';
+                resetBtn();
                 showToast('Error de red: ' + e, 'err');
             });
         } else {
-            // Only add note, don't change state
-            if (!note) { showToast('Escribe una nota antes de enviar', 'err'); btn.disabled = false; return; }
-            fetch('/api/workspace/ticket/' + currentResolveTicketId + '/note', {
-                method: 'POST',
-                headers: {'Content-Type': 'application/json'},
-                body: JSON.stringify({subject: subject, body: buildReportHtml(note), from: '{{ selected or "" }}'})
-            })
-            .then(r => r.json())
-            .then(data => {
-                btn.disabled = false;
-                btn.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20 6 9 17 4 12"/></svg> Resolver';
-                if (data.ok) {
-                    showToast('Nota a\u00f1adida correctamente', 'ok');
-                    closeResolveModal();
-                } else {
-                    showToast('Error: ' + (data.error || 'desconocido'), 'err');
-                }
-            })
-            .catch(e => {
-                btn.disabled = false;
-                showToast('Error de red: ' + e, 'err');
+            // Copy note to clipboard only (no OTRS write)
+            if (!note) { showToast('Escribe una nota antes de copiar', 'err'); resetBtn(); return; }
+            navigator.clipboard.writeText(note).then(() => {
+                resetBtn();
+                showToast('Nota copiada al portapapeles', 'ok');
+                closeResolveModal();
+            }).catch(() => {
+                resetBtn();
+                showToast('No se pudo copiar al portapapeles', 'err');
             });
         }
     }
