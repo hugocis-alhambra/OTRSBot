@@ -1,0 +1,699 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>OTRS BOT - Contraste OTRS vs Stellar</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="icon" href="{{ url_for('static', filename='logo.ico') }}" type="image/x-icon">
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+    <style>
+        .contraste-container { max-width: 1400px; margin: 0 auto; padding: 24px 32px; }
+
+        /* ── Filter bar ── */
+        .filter-bar {
+            background: var(--bg-card);
+            border-radius: var(--radius);
+            padding: 20px 24px;
+            box-shadow: var(--shadow);
+            display: flex;
+            align-items: flex-end;
+            gap: 16px;
+            flex-wrap: wrap;
+            margin-bottom: 20px;
+        }
+        .filter-group { display: flex; flex-direction: column; gap: 5px; }
+        .filter-group label {
+            font-size: 0.75rem;
+            font-weight: 600;
+            color: var(--text-muted);
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+        .filter-group select, .filter-group input[type="date"] {
+            padding: 8px 12px;
+            border: 1px solid var(--border);
+            border-radius: 6px;
+            font-size: 0.85rem;
+            font-family: inherit;
+            background: #fff;
+            color: var(--text);
+            min-width: 180px;
+        }
+        .filter-group select:focus, .filter-group input:focus {
+            outline: none;
+            border-color: var(--primary);
+            box-shadow: 0 0 0 2px rgba(91,98,115,0.12);
+        }
+        .btn-search {
+            padding: 8px 24px;
+            background: var(--primary);
+            color: #fff;
+            border: none;
+            border-radius: 6px;
+            font-size: 0.85rem;
+            font-weight: 600;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            transition: background 0.15s;
+        }
+        .btn-search:hover { background: var(--primary-dark); }
+        .btn-search:disabled { opacity: 0.5; cursor: not-allowed; }
+
+        /* ── Stats bar ── */
+        .stats-bar {
+            display: flex;
+            gap: 12px;
+            margin-bottom: 20px;
+        }
+        .stat-card {
+            background: var(--bg-card);
+            border-radius: var(--radius);
+            padding: 16px 24px;
+            box-shadow: var(--shadow);
+            flex: 1;
+            text-align: center;
+        }
+        .stat-card .stat-value {
+            font-size: 2rem;
+            font-weight: 700;
+            color: var(--text);
+        }
+        .stat-card .stat-label {
+            font-size: 0.75rem;
+            color: var(--text-muted);
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            margin-top: 2px;
+        }
+        .stat-card.stat-ok .stat-value { color: #2e7d32; }
+        .stat-card.stat-inc .stat-value { color: #c62828; }
+
+        /* ── Filter pills ── */
+        .filter-pills {
+            display: flex;
+            gap: 8px;
+            margin-bottom: 16px;
+        }
+        .pill {
+            padding: 5px 14px;
+            border-radius: 20px;
+            font-size: 0.78rem;
+            font-weight: 600;
+            cursor: pointer;
+            border: 1px solid var(--border);
+            background: var(--bg-card);
+            color: var(--text-light);
+            transition: all 0.15s;
+        }
+        .pill:hover { border-color: var(--primary); color: var(--primary); }
+        .pill.active { background: var(--primary); color: #fff; border-color: var(--primary); }
+        .pill .pill-count {
+            display: inline-block;
+            background: rgba(0,0,0,0.12);
+            border-radius: 10px;
+            padding: 1px 7px;
+            margin-left: 4px;
+            font-size: 0.7rem;
+        }
+        .pill.active .pill-count { background: rgba(255,255,255,0.25); }
+
+        /* ── Results table ── */
+        .results-card {
+            background: var(--bg-card);
+            border-radius: var(--radius);
+            box-shadow: var(--shadow);
+            overflow: hidden;
+        }
+        .results-table {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 0.82rem;
+        }
+        .results-table thead {
+            background: var(--primary);
+            color: #fff;
+        }
+        .results-table th {
+            padding: 10px 14px;
+            text-align: left;
+            font-weight: 600;
+            font-size: 0.75rem;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            white-space: nowrap;
+        }
+        .results-table td {
+            padding: 10px 14px;
+            border-bottom: 1px solid var(--border-light);
+            vertical-align: middle;
+        }
+        .results-table tbody tr:hover { background: #f8f9fa; }
+        .results-table tbody tr.row-incidencia { background: #fff5f5; }
+        .results-table tbody tr.row-incidencia:hover { background: #ffebee; }
+
+        /* ── Status badges ── */
+        .badge-otrs {
+            display: inline-block;
+            padding: 3px 10px;
+            border-radius: 12px;
+            font-size: 0.72rem;
+            font-weight: 600;
+        }
+        .badge-otrs-closed { background: #e8f5e9; color: #2e7d32; }
+        .badge-otrs-discarded { background: #fff3e0; color: #e65100; }
+        .badge-stellar {
+            display: inline-block;
+            padding: 3px 10px;
+            border-radius: 12px;
+            font-size: 0.72rem;
+            font-weight: 600;
+        }
+        .badge-stellar-resolved { background: #e8f5e9; color: #2e7d32; }
+        .badge-stellar-cancelled { background: #e3f2fd; color: #1565c0; }
+        .badge-stellar-new { background: #f3e5f5; color: #7b1fa2; }
+        .badge-stellar-inprogress { background: #fff3e0; color: #e65100; }
+        .badge-stellar-escalated { background: #fce4ec; color: #c62828; }
+        .badge-stellar-unknown { background: #f5f5f5; color: #616161; }
+        .badge-stellar-none { background: #fafafa; color: #bdbdbd; font-style: italic; }
+
+        .badge-result {
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+            padding: 3px 10px;
+            border-radius: 12px;
+            font-size: 0.72rem;
+            font-weight: 600;
+        }
+        .badge-result-ok { background: #e8f5e9; color: #2e7d32; }
+        .badge-result-inc { background: #ffebee; color: #c62828; }
+
+        /* ── Link buttons ── */
+        .link-btn {
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+            padding: 3px 8px;
+            border-radius: 5px;
+            font-size: 0.72rem;
+            font-weight: 600;
+            text-decoration: none;
+            transition: all 0.15s;
+            white-space: nowrap;
+        }
+        .link-otrs { background: #e3f2fd; color: #1565c0; }
+        .link-otrs:hover { background: #bbdefb; }
+        .link-stellar { background: #f3e5f5; color: #7b1fa2; }
+        .link-stellar:hover { background: #e1bee7; }
+        .links-cell { display: flex; gap: 4px; flex-wrap: wrap; }
+
+        /* ── Ticket number ── */
+        .ticket-num {
+            font-family: 'Consolas', 'Monaco', monospace;
+            font-size: 0.8rem;
+            font-weight: 600;
+            color: var(--primary);
+        }
+
+        /* ── Incidencia detail ── */
+        .inc-detail {
+            font-size: 0.72rem;
+            color: #c62828;
+            margin-top: 2px;
+        }
+
+        /* ── Empty state ── */
+        .empty-state {
+            text-align: center;
+            padding: 60px 20px;
+            color: var(--text-muted);
+        }
+        .empty-state svg { margin-bottom: 12px; opacity: 0.4; }
+        .empty-state p { font-size: 0.9rem; }
+        .empty-state .empty-subtitle { font-size: 0.8rem; margin-top: 4px; }
+
+        /* ── Progress bar ── */
+        .progress-panel {
+            display: none;
+            background: var(--bg-card);
+            border-radius: var(--radius);
+            padding: 28px 32px;
+            box-shadow: var(--shadow);
+            margin-bottom: 20px;
+            text-align: center;
+        }
+        .progress-panel.active { display: block; }
+        .progress-title {
+            font-size: 0.9rem;
+            font-weight: 600;
+            color: var(--text);
+            margin-bottom: 6px;
+        }
+        .progress-subtitle {
+            font-size: 0.78rem;
+            color: var(--text-muted);
+            margin-bottom: 16px;
+        }
+        .progress-track {
+            width: 100%;
+            height: 10px;
+            background: var(--border-light);
+            border-radius: 8px;
+            overflow: hidden;
+            margin-bottom: 10px;
+        }
+        .progress-fill {
+            height: 100%;
+            width: 0%;
+            background: linear-gradient(90deg, var(--primary), #7986cb);
+            border-radius: 8px;
+            transition: width 0.3s ease;
+        }
+        .progress-label {
+            font-size: 0.75rem;
+            color: var(--text-light);
+            font-variant-numeric: tabular-nums;
+        }
+        .progress-ticket {
+            font-size: 0.72rem;
+            color: var(--text-muted);
+            margin-top: 4px;
+            font-family: 'Consolas', 'Monaco', monospace;
+            opacity: 0.7;
+        }
+
+        /* ── Responsive ── */
+        @media (max-width: 900px) {
+            .filter-bar { flex-direction: column; align-items: stretch; }
+            .filter-group select, .filter-group input[type="date"] { min-width: auto; width: 100%; }
+            .stats-bar { flex-direction: column; }
+            .results-table { font-size: 0.75rem; }
+            .results-table th, .results-table td { padding: 8px 8px; }
+        }
+
+        .title-col { max-width: 280px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    </style>
+</head>
+<body>
+    <!-- Header -->
+    <div class="header">
+        <div class="header-left">
+            <img src="{{ url_for('static', filename='logo.png') }}" alt="Logo" class="header-logo">
+            <h1>OTRS BOT &mdash; Contraste OTRS vs Stellar</h1>
+        </div>
+        <div class="header-right">
+            <span class="badge">Incidentes-SOC</span>
+            <span class="badge-count" id="totalBadge">… tickets</span>
+            <button class="auto-status inactive" id="autoHeaderBtn" disabled>
+                <span class="auto-dot"></span>
+                Auto: …
+            </button>
+        </div>
+    </div>
+
+    <!-- Navbar -->
+    <nav class="navbar">
+        <div class="nav-links">
+            <a href="/" class="nav-link">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/></svg>
+                Asignar Tickets
+            </a>
+            <a href="/analysts" class="nav-link">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+                Panel Analistas
+            </a>
+            <a href="/workspace" class="nav-link">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
+                Workspace
+            </a>
+            <a href="/historico" class="nav-link">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/></svg>
+                Hist&oacute;rico
+            </a>
+            <a href="/contraste" class="nav-link active">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><rect x="8" y="2" width="8" height="4" rx="1"/><path d="M9 14l2 2 4-4"/></svg>
+                Contraste
+            </a>
+            <a href="/settings" class="nav-link">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+                Configuraci&oacute;n
+            </a>
+        </div>
+        <div class="nav-right">
+            <a href="/logout" class="btn-logout">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
+                Salir
+            </a>
+        </div>
+    </nav>
+
+    <div class="contraste-container">
+        <!-- Filter bar -->
+        <div class="filter-bar">
+            <div class="filter-group">
+                <label>Analista</label>
+                <select id="analystSelect">
+                    <option value="">— Seleccionar analista —</option>
+                    {% for a in all_analysts %}
+                    <option value="{{ a }}">{{ a }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="filter-group">
+                <label>Fecha inicio</label>
+                <input type="date" id="dateFrom">
+            </div>
+            <div class="filter-group">
+                <label>Fecha fin</label>
+                <input type="date" id="dateTo">
+            </div>
+            <button class="btn-search" id="btnSearch" onclick="doSearch()">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+                Buscar
+            </button>
+        </div>
+
+        <!-- Progress panel -->
+        <div class="progress-panel" id="progressPanel">
+            <div class="progress-title" id="progressTitle">Buscando tickets en OTRS…</div>
+            <div class="progress-subtitle" id="progressSubtitle">Conectando con la API</div>
+            <div class="progress-track">
+                <div class="progress-fill" id="progressFill"></div>
+            </div>
+            <div class="progress-label" id="progressLabel">0 / 0</div>
+            <div class="progress-ticket" id="progressTicket"></div>
+        </div>
+
+        <!-- Stats (hidden until search) -->
+        <div class="stats-bar" id="statsBar" style="display:none;">
+            <div class="stat-card">
+                <div class="stat-value" id="statTotal">0</div>
+                <div class="stat-label">Total tickets</div>
+            </div>
+            <div class="stat-card stat-ok">
+                <div class="stat-value" id="statOk">0</div>
+                <div class="stat-label">Correctos</div>
+            </div>
+            <div class="stat-card stat-inc">
+                <div class="stat-value" id="statInc">0</div>
+                <div class="stat-label">Incidencias</div>
+            </div>
+        </div>
+
+        <!-- Filter pills -->
+        <div class="filter-pills" id="filterPills" style="display:none;">
+            <button class="pill active" data-filter="all" onclick="filterResults('all', this)">
+                Todos <span class="pill-count" id="pillAll">0</span>
+            </button>
+            <button class="pill" data-filter="ok" onclick="filterResults('ok', this)">
+                Correctos <span class="pill-count" id="pillOk">0</span>
+            </button>
+            <button class="pill" data-filter="inc" onclick="filterResults('inc', this)">
+                Incidencias <span class="pill-count" id="pillInc">0</span>
+            </button>
+        </div>
+
+        <!-- Results -->
+        <div class="results-card" id="resultsCard" style="display:none;">
+            <table class="results-table">
+                <thead>
+                    <tr>
+                        <th>Ticket</th>
+                        <th>T&iacute;tulo</th>
+                        <th>Fecha</th>
+                        <th>Estado OTRS</th>
+                        <th>Estado Stellar</th>
+                        <th>Resultado</th>
+                        <th>Acceso</th>
+                    </tr>
+                </thead>
+                <tbody id="resultsBody">
+                </tbody>
+            </table>
+        </div>
+
+        <!-- Empty state (initial) -->
+        <div class="empty-state" id="emptyState">
+            <svg width="64" height="64" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+                <path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/>
+                <rect x="8" y="2" width="8" height="4" rx="1"/>
+                <path d="M9 14l2 2 4-4"/>
+            </svg>
+            <p>Selecciona un analista y un rango de fechas para contrastar tickets</p>
+            <p class="empty-subtitle">Se comparan los estados de tickets cerrados en OTRS con sus casos en Stellar</p>
+        </div>
+    </div>
+
+    <script>
+    const OTRS_BASE = 'https://otrs.alhambra-eidos.es/otrs/index.pl?Action=AgentTicketZoom;TicketID=';
+    const STELLAR_BASE = 'https://oneseq.stellarcyber.cloud';
+    let allResults = [];
+
+    // Set default dates: yesterday
+    (function() {
+        const yesterday = new Date();
+        yesterday.setDate(yesterday.getDate() - 1);
+        const yStr = yesterday.toISOString().split('T')[0];
+        document.getElementById('dateFrom').value = yStr;
+        document.getElementById('dateTo').value = yStr;
+        // Max date = yesterday
+        document.getElementById('dateFrom').max = yStr;
+        document.getElementById('dateTo').max = yStr;
+    })();
+
+    function escHtml(s) {
+        const d = document.createElement('div');
+        d.textContent = s;
+        return d.innerHTML;
+    }
+
+    function doSearch() {
+        const analyst = document.getElementById('analystSelect').value;
+        const dateFrom = document.getElementById('dateFrom').value;
+        const dateTo = document.getElementById('dateTo').value;
+
+        if (!analyst) { alert('Selecciona un analista'); return; }
+        if (!dateFrom || !dateTo) { alert('Selecciona un rango de fechas'); return; }
+
+        const btn = document.getElementById('btnSearch');
+        btn.disabled = true;
+
+        // Show progress panel
+        const panel = document.getElementById('progressPanel');
+        const pTitle = document.getElementById('progressTitle');
+        const pSub = document.getElementById('progressSubtitle');
+        const pFill = document.getElementById('progressFill');
+        const pLabel = document.getElementById('progressLabel');
+        const pTicket = document.getElementById('progressTicket');
+
+        pTitle.textContent = 'Buscando tickets en OTRS…';
+        pSub.textContent = 'Conectando con la API';
+        pFill.style.width = '0%';
+        pLabel.textContent = '';
+        pTicket.textContent = '';
+        panel.classList.add('active');
+
+        document.getElementById('emptyState').style.display = 'none';
+        document.getElementById('resultsCard').style.display = 'none';
+        document.getElementById('statsBar').style.display = 'none';
+        document.getElementById('filterPills').style.display = 'none';
+
+        const params = new URLSearchParams({ analyst, date_from: dateFrom, date_to: dateTo });
+
+        // POST to get the SSE stream
+        fetch('/api/contraste/search', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ analyst, date_from: dateFrom, date_to: dateTo }),
+        }).then(response => {
+            const reader = response.body.getReader();
+            const decoder = new TextDecoder();
+            let buffer = '';
+
+            function processChunk(chunk) {
+                buffer += chunk;
+                const parts = buffer.split('\n\n');
+                buffer = parts.pop(); // keep incomplete part
+                for (const part of parts) {
+                    if (!part.trim()) continue;
+                    const eventMatch = part.match(/^event:\s*(\S+)/m);
+                    const dataMatch = part.match(/^data:\s*(.+)$/m);
+                    if (!eventMatch || !dataMatch) continue;
+                    const evType = eventMatch[1];
+                    let evData;
+                    try { evData = JSON.parse(dataMatch[1]); } catch(e) { continue; }
+                    handleEvent(evType, evData);
+                }
+            }
+
+            function handleEvent(type, data) {
+                if (type === 'init') {
+                    pTitle.textContent = 'Contrastando con Stellar…';
+                    pSub.textContent = data.total + ' tickets encontrados en OTRS';
+                    pLabel.textContent = '0 / ' + data.total;
+                } else if (type === 'progress') {
+                    const pct = Math.round((data.current / data.total) * 100);
+                    pFill.style.width = pct + '%';
+                    pLabel.textContent = data.current + ' / ' + data.total;
+                    pTicket.textContent = '#' + data.ticket;
+                    pSub.textContent = 'Consultando caso Stellar…';
+                } else if (type === 'done') {
+                    panel.classList.remove('active');
+                    btn.disabled = false;
+                    allResults = data.tickets || [];
+                    const stats = data.stats || {};
+                    document.getElementById('statTotal').textContent = stats.total || 0;
+                    document.getElementById('statOk').textContent = stats.ok || 0;
+                    document.getElementById('statInc').textContent = stats.incidencias || 0;
+                    document.getElementById('statsBar').style.display = 'flex';
+                    document.getElementById('pillAll').textContent = stats.total || 0;
+                    document.getElementById('pillOk').textContent = stats.ok || 0;
+                    document.getElementById('pillInc').textContent = stats.incidencias || 0;
+                    document.getElementById('filterPills').style.display = 'flex';
+                    document.querySelectorAll('.pill').forEach(p => p.classList.remove('active'));
+                    document.querySelector('.pill[data-filter="all"]').classList.add('active');
+                    renderResults(allResults);
+                    document.getElementById('resultsCard').style.display = allResults.length ? 'block' : 'none';
+                    if (!allResults.length) {
+                        document.getElementById('emptyState').style.display = 'block';
+                        document.getElementById('emptyState').querySelector('p').textContent = 'No se encontraron tickets en el rango seleccionado';
+                    }
+                }
+            }
+
+            function pump() {
+                return reader.read().then(({ done, value }) => {
+                    if (done) {
+                        if (buffer.trim()) processChunk('\n\n');
+                        return;
+                    }
+                    processChunk(decoder.decode(value, { stream: true }));
+                    return pump();
+                });
+            }
+            return pump();
+        }).catch(err => {
+            panel.classList.remove('active');
+            btn.disabled = false;
+            alert('Error de conexi\u00f3n: ' + err);
+        });
+    }
+
+    function getOtrsStateBadge(state) {
+        if (state === 'closed successful') return '<span class="badge-otrs badge-otrs-closed">Cerrado con \u00e9xito</span>';
+        if (state === 'descartado/no aplica') return '<span class="badge-otrs badge-otrs-discarded">Descartado</span>';
+        return '<span class="badge-otrs">' + escHtml(state) + '</span>';
+    }
+
+    function getStellarStatusBadge(status) {
+        if (!status) return '<span class="badge-stellar badge-stellar-none">Sin caso</span>';
+        const map = {
+            'Resolved': 'badge-stellar-resolved',
+            'Cancelled': 'badge-stellar-cancelled',
+            'New': 'badge-stellar-new',
+            'In Progress': 'badge-stellar-inprogress',
+            'Escalated': 'badge-stellar-escalated',
+        };
+        const cls = map[status] || 'badge-stellar-unknown';
+        return '<span class="badge-stellar ' + cls + '">' + escHtml(status) + '</span>';
+    }
+
+    function renderResults(tickets) {
+        const tbody = document.getElementById('resultsBody');
+        if (!tickets.length) {
+            tbody.innerHTML = '<tr><td colspan="7" style="text-align:center;padding:40px;color:var(--text-muted);">Sin resultados</td></tr>';
+            return;
+        }
+
+        let html = '';
+        tickets.forEach(t => {
+            const rowClass = t.incidencia ? 'row-incidencia' : '';
+            const resultBadge = t.incidencia
+                ? '<span class="badge-result badge-result-inc"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg> Incidencia</span>'
+                  + (t.incidencia_tipo ? '<div class="inc-detail">' + escHtml(t.incidencia_tipo) + '</div>' : '')
+                : '<span class="badge-result badge-result-ok"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><polyline points="20 6 9 17 4 12"/></svg> OK</span>';
+
+            // Links
+            let links = '<div class="links-cell">';
+            links += '<a href="' + OTRS_BASE + t.ticket_id + '" target="_blank" rel="noopener" class="link-btn link-otrs">' +
+                '<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>' +
+                'OTRS</a>';
+            if (t.stellar_link) {
+                links += '<a href="' + escHtml(t.stellar_link) + '" target="_blank" rel="noopener" class="link-btn link-stellar">' +
+                    '<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>' +
+                    'Stellar</a>';
+            } else if (t.stellar_case_id) {
+                links += '<a href="' + STELLAR_BASE + '/cases/case-detail/' + t.stellar_case_id + '" target="_blank" rel="noopener" class="link-btn link-stellar">' +
+                    '<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>' +
+                    'Stellar</a>';
+            }
+            links += '</div>';
+
+            html += '<tr class="' + rowClass + '" data-incidencia="' + (t.incidencia ? '1' : '0') + '">';
+            html += '<td><span class="ticket-num">' + escHtml(t.ticket_number) + '</span></td>';
+            html += '<td class="title-col" title="' + escHtml(t.title) + '">' + escHtml(t.title) + '</td>';
+            html += '<td>' + escHtml(t.create_time) + '</td>';
+            html += '<td>' + getOtrsStateBadge(t.otrs_state) + '</td>';
+            html += '<td>' + getStellarStatusBadge(t.stellar_status) + '</td>';
+            html += '<td>' + resultBadge + '</td>';
+            html += '<td>' + links + '</td>';
+            html += '</tr>';
+        });
+        tbody.innerHTML = html;
+    }
+
+    function filterResults(filter, btn) {
+        document.querySelectorAll('.pill').forEach(p => p.classList.remove('active'));
+        btn.classList.add('active');
+
+        let filtered;
+        if (filter === 'ok') {
+            filtered = allResults.filter(t => !t.incidencia);
+        } else if (filter === 'inc') {
+            filtered = allResults.filter(t => t.incidencia);
+        } else {
+            filtered = allResults;
+        }
+        renderResults(filtered);
+    }
+
+    // ── Skeleton on page navigation ──
+    document.querySelectorAll('.nav-link').forEach(function(link) {
+        link.addEventListener('click', function(e) {
+            if (link.classList.contains('active')) return;
+            link.classList.add('loading');
+            var c = document.querySelector('.contraste-container');
+            if (!c) return;
+            var rows = '';
+            for (var i = 0; i < 8; i++) {
+                rows += '<div class="sk-row">' +
+                    '<div class="sk-bar sk-cell" style="animation-delay:'+(i*80)+'ms"></div>' +
+                    '<div class="sk-bar sk-cell" style="animation-delay:'+(i*80+40)+'ms"></div>' +
+                    '<div class="sk-bar sk-cell" style="animation-delay:'+(i*80+80)+'ms"></div>' +
+                    '<div class="sk-bar sk-cell" style="animation-delay:'+(i*80+120)+'ms"></div>' +
+                    '<div class="sk-bar sk-cell" style="animation-delay:'+(i*80+160)+'ms"></div>' +
+                '</div>';
+            }
+            c.innerHTML = '<div class="skeleton-overlay">' +
+                '<div class="sk-stats"><div class="sk-bar sk-stat"></div><div class="sk-bar sk-stat" style="animation-delay:80ms"></div><div class="sk-bar sk-stat" style="animation-delay:160ms"></div></div>' +
+                '<div class="sk-bar sk-toolbar"></div>' + rows + '</div>';
+        });
+    });
+
+    // ── Header status fetch ──
+    fetch('/api/header-status').then(r => r.json()).then(d => {
+        var b = document.getElementById('totalBadge');
+        if (b) b.textContent = d.total_tickets + ' tickets';
+        var a = document.getElementById('autoHeaderBtn');
+        if (a) {
+            a.className = 'auto-status ' + (d.auto_enabled ? 'active' : 'inactive');
+            a.innerHTML = '<span class="auto-dot"></span> Auto: ' + (d.auto_enabled ? 'ON' : 'OFF');
+        }
+    }).catch(function(){});
+    </script>
+</body>
+</html>

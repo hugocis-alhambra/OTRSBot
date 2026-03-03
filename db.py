@@ -526,3 +526,60 @@ def resolve_ticket(ticket_id, state="descartado/no aplica", queue="Junk"):
     result = _api_patch(payload)
     _cache.invalidate("pending_", "resolved_", "new_tickets")
     return result
+
+
+def get_tickets_by_owner_date_range(owner_email, date_from, date_to):
+    """
+    Busca tickets cerrados/descartados de un analista en un rango de fechas.
+    Retorna lista de tickets normalizados con artículos incluidos.
+    Busca en colas Junk e Incidentes-SOC con estados closed successful y descartado/no aplica.
+    """
+    all_tickets = []
+    searches = [
+        ("closed successful", "Incidentes-SOC"),
+        ("descartado/no aplica", "Junk"),
+    ]
+    for state, queue in searches:
+        try:
+            ids = _search_tickets(
+                States=state,
+                Queues=queue,
+                SortBy="Changed",
+                OrderBy="Down",
+                Limit=5000,
+                TicketChangeTimeNewerDate=f"{date_from} 00:00:00",
+                TicketChangeTimeOlderDate=f"{date_to} 23:59:59",
+            )
+            if not ids:
+                continue
+            raw = get_tickets_with_articles(ids)
+            for t in raw:
+                if t.get("Owner", "") != owner_email:
+                    continue
+                nt = _normalize_ticket(t)
+                nt["close_state"] = state
+                # Extraer Stellar case ID del cuerpo de artículos
+                articles = t.get("Article", [])
+                if isinstance(articles, dict):
+                    articles = [articles]
+                stellar_link = ""
+                stellar_case_id = ""
+                for art in articles:
+                    body = art.get("Body", "")
+                    if "SOC OneseQ" in body and "case for investigation" in body:
+                        import re as _re
+                        link_m = _re.search(r'(https://[^\s]*stellarcyber[^\s]+)', body)
+                        if link_m:
+                            stellar_link = link_m.group(1).strip()
+                            cid_m = (_re.search(r'[?&]case_id=([a-f0-9]{24})', stellar_link, _re.I)
+                                     or _re.search(r'/([a-f0-9]{24})(?:[?#]|$)', stellar_link, _re.I))
+                            if cid_m:
+                                stellar_case_id = cid_m.group(1)
+                        break
+                nt["stellar_link"] = stellar_link
+                nt["stellar_case_id"] = stellar_case_id
+                all_tickets.append(nt)
+        except Exception:
+            pass
+    all_tickets.sort(key=lambda t: t.get("create_time") or datetime.min, reverse=True)
+    return all_tickets

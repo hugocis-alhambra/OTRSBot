@@ -11,7 +11,7 @@ from datetime import datetime, timedelta
 from functools import wraps
 
 from flask import Flask, render_template, request, jsonify, redirect, url_for, Response, session
-from db import get_new_tickets, assign_tickets, get_all_states, get_analyst_pending_tickets, get_analyst_resolved_today, get_owner_tickets, add_note_to_ticket, resolve_ticket
+from db import get_new_tickets, assign_tickets, get_all_states, get_analyst_pending_tickets, get_analyst_resolved_today, get_owner_tickets, add_note_to_ticket, resolve_ticket, get_tickets_by_owner_date_range
 from config import N1_ANALYSTS, WEB_PORT, OTRS_API, FLASK_DEBUG, TEAMS_WEBHOOK_URL, TEAMS_MONITOR_URL, TEAMS_SETUP_URL, SMTP_CONFIG, AUTH_USER, AUTH_PASSWORD, SECRET_KEY, VT_API_KEY, STELLAR_URL, STELLAR_USERNAME, STELLAR_API_KEY
 from schedule import parse_schedule, auto_detect_names, HAS_OPENPYXL
 import requests as http_requests
@@ -2746,6 +2746,19 @@ def sse_historico_live():
                     headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
 
+@app.route("/api/header-status")
+@require_login
+def api_header_status():
+    """Devuelve el estado resumido para el header: total tickets + auto."""
+    try:
+        _, total = get_new_tickets(page=1, per_page=1)
+    except Exception:
+        total = 0
+    with auto_assign_lock:
+        auto = auto_assign_state["enabled"]
+    return jsonify({"total_tickets": total, "auto_enabled": auto})
+
+
 @app.route("/api/auto-assign", methods=["POST"])
 def api_auto_assign():
     """Activar/desactivar auto-asignación."""
@@ -3155,6 +3168,115 @@ def api_stellar_users():
     """Devuelve el mapa de analistas → user_id de Stellar."""
     settings = _load_settings()
     return jsonify(settings.get("stellar_users", {}))
+
+
+# ── Contraste OTRS vs Stellar ───────────────────────────────────────────────
+
+@app.route("/contraste")
+@require_login
+def contraste_view():
+    """Página de contraste: tickets OTRS vs estado Stellar."""
+    all_analysts = get_all_analysts()
+    return render_template(
+        "contraste.html",
+        all_analysts=all_analysts,
+        stellar_available=bool(STELLAR_URL and STELLAR_API_KEY),
+    )
+
+
+@app.route("/api/contraste/search", methods=["POST"])
+@require_login
+def api_contraste_search():
+    """Busca tickets de un analista en un rango de fechas y contrasta con Stellar."""
+    data = request.get_json(silent=True) or {}
+    analyst = data.get("analyst", "").strip()
+    date_from = data.get("date_from", "").strip()
+    date_to = data.get("date_to", "").strip()
+
+    if not analyst or not date_from or not date_to:
+        return jsonify({"error": "Analista, fecha inicio y fecha fin son requeridos"}), 400
+
+    # Validar formato de fechas
+    try:
+        dt_from = datetime.strptime(date_from, "%Y-%m-%d")
+        dt_to = datetime.strptime(date_to, "%Y-%m-%d")
+    except ValueError:
+        return jsonify({"error": "Formato de fecha inválido (YYYY-MM-DD)"}), 400
+
+    # No permitir buscar el día actual
+    today = datetime.now().replace(hour=0, minute=0, second=0, microsecond=0)
+    if dt_to >= today:
+        dt_to = today - timedelta(days=1)
+        date_to = dt_to.strftime("%Y-%m-%d")
+
+    if dt_from > dt_to:
+        return jsonify({"error": "La fecha inicio no puede ser posterior a la fecha fin"}), 400
+
+    # Buscar tickets en OTRS
+    tickets = get_tickets_by_owner_date_range(analyst, date_from, date_to)
+
+    total_tickets = len(tickets)
+
+    def generate():
+        # Fase 1: tickets encontrados
+        yield f"event: init\ndata: {json.dumps({'total': total_tickets})}\n\n"
+
+        stellar = _get_stellar()
+        results = []
+
+        for idx, t in enumerate(tickets):
+            entry = {
+                "ticket_id": t["ticket_id"],
+                "ticket_number": t["ticket_number"],
+                "title": t["title"],
+                "create_time": t["create_time"].strftime("%Y-%m-%d %H:%M") if t.get("create_time") else "",
+                "otrs_state": t["close_state"],
+                "queue": t["queue"],
+                "stellar_link": t.get("stellar_link", ""),
+                "stellar_case_id": t.get("stellar_case_id", ""),
+                "stellar_status": "",
+                "stellar_resolution": "",
+                "incidencia": False,
+                "incidencia_tipo": "",
+            }
+
+            # Consultar Stellar
+            if stellar and entry["stellar_case_id"]:
+                try:
+                    case = stellar.get_case(entry["stellar_case_id"])
+                    entry["stellar_status"] = case.get("status", "")
+                    entry["stellar_resolution"] = case.get("resolution", "")
+                except Exception:
+                    entry["stellar_status"] = "Error al consultar"
+
+            # Detectar incidencias
+            otrs = entry["otrs_state"]
+            st_status = entry["stellar_status"]
+
+            if entry["stellar_case_id"] and not st_status:
+                entry["incidencia"] = True
+                entry["incidencia_tipo"] = "Error al obtener estado Stellar"
+            elif entry["stellar_case_id"]:
+                if otrs == "closed successful" and st_status not in ("Resolved",):
+                    entry["incidencia"] = True
+                    entry["incidencia_tipo"] = f"OTRS cerrado con éxito pero Stellar: {st_status}"
+                elif otrs == "descartado/no aplica" and st_status not in ("Cancelled", "Resolved"):
+                    entry["incidencia"] = True
+                    entry["incidencia_tipo"] = f"OTRS descartado pero Stellar: {st_status}"
+
+            results.append(entry)
+
+            # Enviar progreso cada ticket
+            yield f"event: progress\ndata: {json.dumps({'current': idx + 1, 'total': total_tickets, 'ticket': entry['ticket_number']})}\n\n"
+
+        # Fase final: resultados completos
+        ok_count = sum(1 for r in results if not r["incidencia"])
+        inc_count = sum(1 for r in results if r["incidencia"])
+
+        yield f"event: done\ndata: {json.dumps({'tickets': results, 'stats': {'total': total_tickets, 'ok': ok_count, 'incidencias': inc_count}})}\n\n"
+
+    return Response(generate(), mimetype="text/event-stream",
+                    headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
 
 @app.route("/settings")
