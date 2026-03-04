@@ -5,12 +5,15 @@ __pycache__/
 .git/
 .gitignore
 .vscode/
+.pytest_cache/
 *.md
 test_*.py
 historico/
 planner/
 daily_state.json
 settings.json
+reminders.json
+app_old.py
 Dockerfile
 docker-compose.yml
 .dockerignore

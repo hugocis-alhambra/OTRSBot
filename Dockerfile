@@ -28,7 +28,9 @@ COPY --from=builder /install /usr/local
 WORKDIR /app
 
 # Copiar código fuente
-COPY app.py config.py db.py schedule.py stellar_api.py tribute.py ./
+COPY app.py config.py ticket_ops.py schedule.py stellar_api.py tribute.py ./
+COPY blueprints/ blueprints/
+COPY services/ services/
 COPY templates/ templates/
 COPY static/ static/
 COPY .env.example .env.example

@@ -1,6 +1,11 @@
 .env
 __pycache__/
 *.pyc
+*.pyo
+.pytest_cache/
 daily_state.json
+reminders.json
+settings.json
 historico/
 tributes/
+app_old.py

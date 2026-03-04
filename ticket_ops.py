@@ -1,182 +1,27 @@
-import requests
-import threading
-import time as _time
+"""
+Capa de negocio OTRS — funciones de alto nivel para gestión de tickets.
+
+Las responsabilidades de bajo nivel se delegan a módulos especializados:
+  - services.cache         → _TTLCache, TTLs
+  - services.otrs_client   → HTTP helpers, search/get
+  - services.ticket_format → _normalize_ticket, _customer_display_name
+"""
+import re as _re
 from datetime import datetime
-from config import OTRS_API, OTRS_API_WRITE
 
-
-# ─── Cache con TTL ───────────────────────────────────────────────────────────
-
-class _TTLCache:
-    """Cache thread-safe con expiración por clave. Invalidación tras escritura."""
-
-    def __init__(self):
-        self._store = {}       # key → (value, expires_at)
-        self._lock = threading.Lock()
-
-    def get(self, key):
-        with self._lock:
-            entry = self._store.get(key)
-            if entry is None:
-                return None
-            value, expires_at = entry
-            if _time.time() > expires_at:
-                del self._store[key]
-                return None
-            return value
-
-    def set(self, key, value, ttl):
-        with self._lock:
-            self._store[key] = (value, _time.time() + ttl)
-
-    def invalidate(self, *prefixes):
-        """Elimina entradas cuya clave empiece por alguno de los prefijos."""
-        with self._lock:
-            keys = [k for k in self._store
-                    if any(k.startswith(p) for p in prefixes)]
-            for k in keys:
-                del self._store[k]
-
-    def clear(self):
-        with self._lock:
-            self._store.clear()
-
-
-_cache = _TTLCache()
-
-# TTLs (segundos)
-CACHE_TTL_NEW     = 15   # tickets nuevos: refresco rápido
-CACHE_TTL_PENDING = 30   # tickets pendientes por analista
-CACHE_TTL_RESOLVED = 60  # resueltos hoy: cambian poco
-
-# Lectura: webservice "oneseq" (TicketSearch, TicketGet)
-BASE_URL = OTRS_API["base_url"]
-AUTH = {"UserLogin": OTRS_API["user"], "Password": OTRS_API["password"]}
-
-# Escritura: webservice "BDNOTIF" (UpdateTicket, NewTicket)
-BASE_URL_W = OTRS_API_WRITE["base_url"]
-AUTH_W = {"UserLogin": OTRS_API_WRITE["user"], "Password": OTRS_API_WRITE["password"]}
-
-# Sesiones reutilizables (connection pooling / keep-alive)
-_session_read = requests.Session()
-_session_write = requests.Session()
-
-
-# ─── Helpers de bajo nivel ───────────────────────────────────────────────────
-
-def _api_get(endpoint, params=None):
-    """GET request a la API REST de OTRS."""
-    p = {**AUTH}
-    if params:
-        p.update(params)
-    r = _session_read.get(f"{BASE_URL}/{endpoint}", params=p, timeout=15)
-    r.raise_for_status()
-    return r.json()
-
-
-def _api_patch(data):
-    """PATCH /UpdateTicket en el webservice BDNOTIF."""
-    r = _session_write.patch(
-        f"{BASE_URL_W}/UpdateTicket",
-        json={**AUTH_W, **data},
-        timeout=15,
-    )
-    r.raise_for_status()
-    return r.json()
-
-
-# ─── Operaciones del webservice ──────────────────────────────────────────────
-
-def _search_tickets(**filters):
-    """
-    Busca tickets via TicketSearch.  Devuelve lista de TicketIDs (int).
-    Requiere que la operación TicketSearch esté configurada en el
-    webservice 'oneseq' de OTRS.
-    """
-    result = _api_get("TicketSearch/_", params=filters)
-    ticket_ids = result.get("TicketID", [])
-    if isinstance(ticket_ids, (str, int)):
-        ticket_ids = [ticket_ids]
-    return [int(tid) for tid in ticket_ids]
-
-
-def _get_tickets_detail(ticket_ids):
-    """
-    Obtiene datos completos de tickets por sus IDs via TicketGet.
-    Divide en batches de 50 para evitar URLs demasiado largas.
-    """
-    if not ticket_ids:
-        return []
-    batch_size = 50
-    all_tickets = []
-    for i in range(0, len(ticket_ids), batch_size):
-        batch = ticket_ids[i:i + batch_size]
-        ids_str = ",".join(str(tid) for tid in batch)
-        result = _api_get(f"TicketGet/{ids_str}")
-        tickets = result.get("Ticket", [])
-        if isinstance(tickets, dict):
-            tickets = [tickets]
-        all_tickets.extend(tickets)
-    return all_tickets
-
-
-def _customer_display_name(customer_id, customer_user_id):
-    """Deriva un nombre legible del cliente a partir de CustomerUserID.
-
-    Patrones:
-      - 'macmillan-otrs@alhsys.es'  → 'Macmillan'
-      - 'jesus.diaz@idae.es'         → 'IDAE'
-      - email genérico               → dominio sin TLD
-      - sin email                    → CustomerID tal cual
-    """
-    # Alias de clientes conocidos
-    _CUSTOMER_ALIASES = {"Karnovglobal": "La Ley"}
-
-    if not customer_user_id:
-        return str(customer_id) if customer_id else ""
-    local, _, domain = customer_user_id.partition("@")
-    if not domain:
-        return str(customer_id) if customer_id else customer_user_id
-    # Correos genéricos (gmail, hotmail, etc.) → mostrar email completo
-    if domain.split(".")[0].lower() in ("gmail", "hotmail", "outlook", "yahoo", "live"):
-        return customer_user_id
-    # Patrón *-otrs@alhsys.es  →  nombre antes de '-otrs'
-    if local.endswith("-otrs"):
-        name = local[:-5].replace(".", " ").title()
-    else:
-        # Otros: usar dominio sin TLD como nombre de organización
-        org = domain.split(".")[0]
-        name = org.upper() if len(org) <= 5 else org.title()
-    return _CUSTOMER_ALIASES.get(name, name)
-
-
-def _normalize_ticket(t):
-    """Convierte el formato de la API al formato que espera el frontend."""
-    created = t.get("Created", "")
-    try:
-        create_time = datetime.strptime(created, "%Y-%m-%d %H:%M:%S")
-    except (ValueError, TypeError):
-        create_time = None
-
-    customer_id = t.get("CustomerID", "")
-    customer_user = t.get("CustomerUserID", "")
-    customer_name = (t.get("Organization")
-                     or _customer_display_name(customer_id, customer_user)
-                     or str(customer_id))
-
-    return {
-        "ticket_id": int(t.get("TicketID", 0)),
-        "ticket_number": t.get("TicketNumber", ""),
-        "title": t.get("Title", ""),
-        "create_time": create_time,
-        "customer_id": customer_id,
-        "customer_name": customer_name,
-        "state": t.get("State", ""),
-        "queue": t.get("Queue", ""),
-        "ticket_type": t.get("Type", ""),
-        "owner": t.get("Owner", ""),
-        "priority": t.get("Priority", ""),
-    }
+# ── Componentes reutilizados (re‑export para compatibilidad) ─────────────
+from services.cache import (                                   # noqa: F401
+    _TTLCache, _cache,
+    CACHE_TTL_NEW, CACHE_TTL_PENDING, CACHE_TTL_RESOLVED,
+)
+from services.otrs_client import (                             # noqa: F401
+    _api_get, _api_patch,
+    _search_tickets, _get_tickets_detail,
+    get_tickets_with_articles,
+)
+from services.ticket_format import (                           # noqa: F401
+    _customer_display_name, _normalize_ticket,
+)
 
 
 # ─── Funciones públicas ─────────────────────────────────────────────────────
@@ -411,27 +256,6 @@ def get_analyst_resolved_today(analysts):
     return result
 
 
-def get_tickets_with_articles(ticket_ids):
-    """
-    Obtiene tickets con todos sus artículos (AllArticles=1).
-    Retorna lista de dicts raw de la API incluyendo Article[].
-    """
-    if not ticket_ids:
-        return []
-    # La API soporta hasta ~50 IDs por llamada, dividir en batches
-    batch_size = 50
-    all_tickets = []
-    for i in range(0, len(ticket_ids), batch_size):
-        batch = ticket_ids[i:i + batch_size]
-        ids_str = ",".join(str(tid) for tid in batch)
-        result = _api_get(f"TicketGet/{ids_str}", params={"AllArticles": 1})
-        tickets = result.get("Ticket", [])
-        if isinstance(tickets, dict):
-            tickets = [tickets]
-        all_tickets.extend(tickets)
-    return all_tickets
-
-
 # ─── Workspace: tickets de un analista con artículos ─────────────────────────
 
 def get_owner_tickets(owner_email):
@@ -565,7 +389,6 @@ def get_tickets_by_owner_date_range(owner_email, date_from, date_to):
                 for art in articles:
                     body = art.get("Body", "")
                     if "SOC OneseQ" in body and "case for investigation" in body:
-                        import re as _re
                         link_m = _re.search(r'(https://[^\s]*stellarcyber[^\s]+)', body)
                         if link_m:
                             stellar_link = link_m.group(1).strip()
