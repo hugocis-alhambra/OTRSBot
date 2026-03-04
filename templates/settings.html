@@ -8,6 +8,68 @@
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
     <link rel="icon" href="{{ url_for('static', filename='logo.ico') }}" type="image/x-icon">
     <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+    <style>
+        /* ── Tribute Modal ── */
+        .tribute-overlay{position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:900;opacity:0;pointer-events:none;transition:opacity .3s ease;}
+        .tribute-overlay.visible{opacity:1;pointer-events:auto;}
+        .tribute-modal{position:fixed;top:50%;left:50%;transform:translate(-50%,-50%) scale(.92);z-index:901;background:var(--bg-card,#1e1e2e);border:1px solid var(--border,#333);border-radius:16px;width:440px;max-width:92vw;box-shadow:0 24px 80px rgba(0,0,0,.5);opacity:0;pointer-events:none;transition:all .35s cubic-bezier(.4,0,.2,1);}
+        .tribute-modal.visible{opacity:1;pointer-events:auto;transform:translate(-50%,-50%) scale(1);}
+        .tribute-modal-header{display:flex;align-items:center;gap:10px;padding:20px 24px 0;font-size:1.05rem;font-weight:700;color:var(--text,#e0e0e0);}
+        .tribute-modal-body{padding:16px 24px 8px;}
+        .tribute-modal-email{font-size:.9rem;font-weight:600;color:var(--accent,#d4af37);margin-bottom:8px;}
+        .tribute-modal-footer{display:flex;justify-content:flex-end;gap:10px;padding:12px 24px 20px;}
+        .btn-danger{background:#e74c3c;color:#fff;border:none;padding:8px 18px;border-radius:8px;font-weight:600;cursor:pointer;display:flex;align-items:center;gap:6px;transition:background .2s;}
+        .btn-danger:hover{background:#c0392b;}
+
+        /* ── Tribute Floating Panel ── */
+        .tribute-float{position:fixed;top:60px;right:-440px;width:380px;z-index:800;background:var(--bg-card,#1e1e2e);border:1px solid var(--border,#333);border-radius:16px 0 0 16px;box-shadow:-8px 8px 40px rgba(0,0,0,.4);padding:20px;transition:right .7s cubic-bezier(.25,.46,.45,.94);overflow:hidden;}
+        .tribute-float.visible{right:0;}
+        .tribute-float-close{position:absolute;top:12px;right:14px;background:none;border:none;color:var(--text-light,#888);font-size:1.6rem;cursor:pointer;line-height:1;z-index:2;transition:color .2s;}
+        .tribute-float-close:hover{color:var(--text,#e0e0e0);}
+        .tribute-float img{width:100%;border-radius:10px;box-shadow:0 4px 24px rgba(0,0,0,.35);margin-bottom:14px;animation:tributeGlow 3s ease-in-out infinite alternate;}
+        .tribute-float-download{display:flex;align-items:center;justify-content:center;gap:6px;padding:10px;background:rgba(212,175,55,.12);color:var(--accent,#d4af37);border-radius:8px;text-decoration:none;font-size:.85rem;font-weight:600;transition:background .2s;}
+        .tribute-float-download:hover{background:rgba(212,175,55,.22);}
+
+        @keyframes tributeGlow{
+            0%{box-shadow:0 4px 24px rgba(0,0,0,.35);}
+            100%{box-shadow:0 4px 32px rgba(212,175,55,.25),0 0 60px rgba(212,175,55,.08);}
+        }
+
+        /* ── Sparkles ── */
+        .tribute-float-sparkles{position:absolute;inset:0;pointer-events:none;overflow:hidden;z-index:0;}
+        .sparkle{position:absolute;width:4px;height:4px;border-radius:50%;background:var(--accent,#d4af37);opacity:0;animation:sparkleFloat linear forwards;}
+        @keyframes sparkleFloat{
+            0%{opacity:0;transform:translateY(0) scale(0);}
+            15%{opacity:1;transform:translateY(-20px) scale(1);}
+            85%{opacity:.7;transform:translateY(-180px) scale(.6);}
+            100%{opacity:0;transform:translateY(-240px) scale(0);}
+        }
+
+        /* ── Hall of Fame Gallery ── */
+        .hof-modal{position:fixed;inset:40px;z-index:901;background:var(--bg-card,#1e1e2e);border:1px solid var(--border,#333);border-radius:16px;box-shadow:0 24px 80px rgba(0,0,0,.6);display:flex;flex-direction:column;opacity:0;pointer-events:none;transform:scale(.95);transition:all .35s cubic-bezier(.4,0,.2,1);}
+        .hof-modal.visible{opacity:1;pointer-events:auto;transform:scale(1);}
+        .hof-header{display:flex;align-items:center;justify-content:space-between;padding:20px 28px;border-bottom:1px solid var(--border,#333);}
+        .hof-title{display:flex;align-items:center;gap:10px;font-size:1.2rem;font-weight:700;color:var(--accent,#d4af37);}
+        .hof-close{background:none;border:none;color:var(--text-light,#888);font-size:2rem;cursor:pointer;line-height:1;transition:color .2s;}
+        .hof-close:hover{color:var(--text,#e0e0e0);}
+        .hof-body{flex:1;overflow-y:auto;padding:24px;display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:20px;align-content:start;}
+        .hof-loading{grid-column:1/-1;text-align:center;color:var(--text-light,#888);padding:60px 0;font-size:.95rem;}
+        .hof-empty{grid-column:1/-1;text-align:center;color:var(--text-light,#888);padding:60px 0;}
+        .hof-empty svg{display:block;margin:0 auto 12px;opacity:.3;}
+        .hof-card{background:var(--bg-secondary,#161624);border:1px solid var(--border,#2a2a3a);border-radius:12px;overflow:hidden;transition:transform .25s ease,box-shadow .25s ease;cursor:pointer;position:relative;}
+        .hof-card:hover{transform:translateY(-4px);box-shadow:0 8px 32px rgba(212,175,55,.15);}
+        .hof-card img{width:100%;aspect-ratio:800/1100;object-fit:cover;display:block;}
+        .hof-card-info{padding:12px 14px;display:flex;align-items:center;justify-content:space-between;}
+        .hof-card-name{font-weight:600;font-size:.88rem;color:var(--text,#e0e0e0);}
+        .hof-card-date{font-size:.75rem;color:var(--text-muted,#666);}
+        .hof-card-dl{position:absolute;top:10px;right:10px;background:rgba(0,0,0,.6);border:none;color:var(--accent,#d4af37);width:32px;height:32px;border-radius:50%;display:flex;align-items:center;justify-content:center;cursor:pointer;opacity:0;transition:opacity .2s;text-decoration:none;}
+        .hof-card:hover .hof-card-dl{opacity:1;}
+
+        /* Lightbox */
+        .hof-lightbox{position:fixed;inset:0;z-index:1000;background:rgba(0,0,0,.85);display:flex;align-items:center;justify-content:center;opacity:0;pointer-events:none;transition:opacity .3s ease;cursor:zoom-out;}
+        .hof-lightbox.visible{opacity:1;pointer-events:auto;}
+        .hof-lightbox img{max-height:92vh;max-width:92vw;border-radius:12px;box-shadow:0 0 60px rgba(212,175,55,.2);}
+    </style>
 </head>
 <body class="page-settings">
     <!-- Header -->
@@ -56,9 +118,9 @@
         </div>
         <div class="nav-right">
             <div class="mascot-wrap">
-                <img src="{{ url_for('static', filename='logo.ico') }}" alt="Refrescar" class="nav-mascot" id="navMascot"
-                     onclick="this.classList.add('spin');setTimeout(function(){window.location.reload()},400)" title="">
-                <span class="mascot-tooltip">Click para refrescar</span>
+                <img src="{{ url_for('static', filename='logo.ico') }}" alt="Hall of Fame" class="nav-mascot" id="navMascot"
+                     onclick="this.classList.add('spin');openHallOfFame()" title="">
+                <span class="mascot-tooltip">Hall of Fame</span>
             </div>
             <a href="/logout" class="btn-logout">
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
@@ -549,6 +611,65 @@
         </div>
     </div>
 
+    <!-- Modal: Dar de baja analista -->
+    <div class="tribute-overlay" id="tributeOverlay" onclick="if(event.target===this)closeTributeModal()"></div>
+    <div class="tribute-modal" id="tributeModal">
+        <div class="tribute-modal-header">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><line x1="17" y1="14" x2="23" y2="14"/></svg>
+            <span>Dar de baja analista</span>
+        </div>
+        <div class="tribute-modal-body">
+            <p class="tribute-modal-email" id="tributeEmail"></p>
+            <p style="font-size:.82rem;color:var(--text-light);margin-bottom:16px;">
+                Se generar&aacute; un tributo conmemorativo. Indica el periodo de servicio:
+            </p>
+            <div style="display:flex;gap:12px;">
+                <div style="flex:1;">
+                    <label class="config-label">Desde</label>
+                    <input type="text" class="config-input" id="tributeDateFrom" placeholder="ej: septiembre 2023">
+                </div>
+                <div style="flex:1;">
+                    <label class="config-label">Hasta</label>
+                    <input type="text" class="config-input" id="tributeDateTo" placeholder="ej: marzo 2026">
+                </div>
+            </div>
+            <input type="hidden" id="tributeTier" value="">
+        </div>
+        <div class="tribute-modal-footer">
+            <button class="btn btn-secondary" onclick="closeTributeModal()">Cancelar</button>
+            <button class="btn btn-danger" id="tributeConfirmBtn" onclick="confirmRemoveAnalyst()">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                Dar de baja
+            </button>
+        </div>
+    </div>
+
+    <!-- Hall of Fame gallery -->
+    <div class="tribute-overlay" id="hofOverlay" onclick="if(event.target===this)closeHallOfFame()"></div>
+    <div class="hof-modal" id="hofModal">
+        <div class="hof-header">
+            <div class="hof-title">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
+                Hall of Fame
+            </div>
+            <button class="hof-close" onclick="closeHallOfFame()">&times;</button>
+        </div>
+        <div class="hof-body" id="hofBody">
+            <div class="hof-loading">Cargando tributos&hellip;</div>
+        </div>
+    </div>
+
+    <!-- Panel flotante del tributo -->
+    <div class="tribute-float" id="tributeFloat">
+        <button class="tribute-float-close" onclick="closeTributeFloat()">&times;</button>
+        <div class="tribute-float-sparkles" id="tributeSparkles"></div>
+        <img id="tributeFloatImg" src="" alt="Tributo">
+        <a class="tribute-float-download" id="tributeDownloadLink" href="" download>
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+            Descargar PNG
+        </a>
+    </div>
+
     <!-- Toast -->
     <div class="toast" id="toast"></div>
 
@@ -629,23 +750,7 @@
         }
 
         function removeAnalyst(email) {
-            if (!confirm('¿Eliminar a ' + email + ' de la lista de analistas?')) return;
-            fetch('/api/settings/analysts', {
-                method: 'DELETE',
-                headers: {'Content-Type': 'application/json'},
-                body: JSON.stringify({email: email, tier: 'n1'})
-            })
-            .then(function(r) { return r.json().then(function(d) { return {status: r.status, data: d}; }); })
-            .then(function(res) {
-                if (res.status === 200) {
-                    showToast('Analista eliminado', 'success');
-                    var item = document.querySelector('[data-email="' + email + '"]');
-                    if (item) item.remove();
-                } else {
-                    showToast(res.data.error || 'Error', 'error');
-                }
-            })
-            .catch(function() { showToast('Error de conexión', 'error'); });
+            openTributeModal(email, 'n1');
         }
 
         function addAnalystTier(tier) {
@@ -674,23 +779,7 @@
         }
 
         function removeAnalystTier(email, tier) {
-            if (!confirm('¿Eliminar a ' + email + ' de analistas ' + tier.toUpperCase() + '?')) return;
-            fetch('/api/settings/analysts', {
-                method: 'DELETE',
-                headers: {'Content-Type': 'application/json'},
-                body: JSON.stringify({email: email, tier: tier})
-            })
-            .then(function(r) { return r.json().then(function(d) { return {status: r.status, data: d}; }); })
-            .then(function(res) {
-                if (res.status === 200) {
-                    showToast('Analista eliminado', 'success');
-                    var item = document.querySelector('[data-email="' + email + '"][data-tier="' + tier + '"]');
-                    if (item) item.remove();
-                } else {
-                    showToast(res.data.error || 'Error', 'error');
-                }
-            })
-            .catch(function() { showToast('Error de conexión', 'error'); });
+            openTributeModal(email, tier);
         }
 
         // ── Config management ──
@@ -1183,6 +1272,189 @@
                 a.innerHTML = '<span class="auto-dot"></span> Auto: ' + (d.auto_enabled ? 'ON' : 'OFF');
             }
         }).catch(function(){});
+
+        /* ═══════════════════════════════════════════════════════════
+         *  TRIBUTE MODAL & FLOATING PANEL
+         * ═══════════════════════════════════════════════════════════ */
+        var _tributeEmail = '';
+        var _tributeTier = '';
+
+        function openTributeModal(email, tier) {
+            _tributeEmail = email;
+            _tributeTier = tier;
+            document.getElementById('tributeEmail').textContent = email;
+            document.getElementById('tributeTier').value = tier;
+            document.getElementById('tributeDateFrom').value = '';
+            document.getElementById('tributeDateTo').value = '';
+            document.getElementById('tributeOverlay').classList.add('visible');
+            document.getElementById('tributeModal').classList.add('visible');
+            document.getElementById('tributeDateFrom').focus();
+        }
+
+        function closeTributeModal() {
+            document.getElementById('tributeOverlay').classList.remove('visible');
+            document.getElementById('tributeModal').classList.remove('visible');
+        }
+
+        function confirmRemoveAnalyst() {
+            var dateFrom = document.getElementById('tributeDateFrom').value.trim();
+            var dateTo = document.getElementById('tributeDateTo').value.trim();
+            var btn = document.getElementById('tributeConfirmBtn');
+            btn.disabled = true;
+            btn.innerHTML = '<span class="spinner-sm"></span> Procesando\u2026';
+
+            fetch('/api/settings/analysts', {
+                method: 'DELETE',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({
+                    email: _tributeEmail,
+                    tier: _tributeTier,
+                    date_from: dateFrom,
+                    date_to: dateTo
+                })
+            })
+            .then(function(r) { return r.json().then(function(d) { return {status: r.status, data: d}; }); })
+            .then(function(res) {
+                btn.disabled = false;
+                btn.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg> Dar de baja';
+                if (res.status === 200) {
+                    closeTributeModal();
+                    showToast('Analista dado de baja', 'success');
+
+                    // Remove from DOM
+                    if (_tributeTier === 'n1') {
+                        var item = document.querySelector('[data-email="' + _tributeEmail + '"]');
+                        if (item) item.style.transition = 'all .4s ease', item.style.opacity = '0', item.style.maxHeight = '0', setTimeout(function(){ item.remove(); }, 400);
+                    } else {
+                        var item = document.querySelector('[data-email="' + _tributeEmail + '"][data-tier="' + _tributeTier + '"]');
+                        if (item) item.style.transition = 'all .4s ease', item.style.opacity = '0', item.style.maxHeight = '0', setTimeout(function(){ item.remove(); }, 400);
+                    }
+
+                    // Show tribute floating panel
+                    if (res.data.tribute) {
+                        showTributeFloat('/tributes/' + res.data.tribute);
+                    }
+                } else {
+                    showToast(res.data.error || 'Error', 'error');
+                }
+            })
+            .catch(function() {
+                btn.disabled = false;
+                btn.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg> Dar de baja';
+                showToast('Error de conexi\u00f3n', 'error');
+            });
+        }
+
+        function showTributeFloat(url) {
+            var panel = document.getElementById('tributeFloat');
+            var img = document.getElementById('tributeFloatImg');
+            var link = document.getElementById('tributeDownloadLink');
+            img.src = url;
+            link.href = url;
+            spawnSparkles();
+            setTimeout(function() { panel.classList.add('visible'); }, 200);
+
+            // Auto-hide after 25s
+            setTimeout(function() {
+                if (panel.classList.contains('visible')) closeTributeFloat();
+            }, 25000);
+        }
+
+        function closeTributeFloat() {
+            document.getElementById('tributeFloat').classList.remove('visible');
+        }
+
+        function spawnSparkles() {
+            var container = document.getElementById('tributeSparkles');
+            container.innerHTML = '';
+            for (var i = 0; i < 30; i++) {
+                (function(idx) {
+                    setTimeout(function() {
+                        var s = document.createElement('div');
+                        s.className = 'sparkle';
+                        s.style.left = (Math.random() * 100) + '%';
+                        s.style.bottom = (Math.random() * 30) + '%';
+                        s.style.animationDuration = (2 + Math.random() * 3) + 's';
+                        s.style.animationDelay = (Math.random() * 2) + 's';
+                        s.style.width = s.style.height = (2 + Math.random() * 4) + 'px';
+                        container.appendChild(s);
+                        setTimeout(function(){ s.remove(); }, 6000);
+                    }, idx * 150);
+                })(i);
+            }
+        }
+
+        /* ═══════════════════════════════════════════════════════════
+         *  HALL OF FAME
+         * ═══════════════════════════════════════════════════════════ */
+        function openHallOfFame() {
+            document.getElementById('hofOverlay').classList.add('visible');
+            document.getElementById('hofModal').classList.add('visible');
+            document.getElementById('navMascot').classList.remove('spin');
+            loadHallOfFame();
+        }
+
+        function closeHallOfFame() {
+            document.getElementById('hofOverlay').classList.remove('visible');
+            document.getElementById('hofModal').classList.remove('visible');
+        }
+
+        function loadHallOfFame() {
+            var body = document.getElementById('hofBody');
+            body.innerHTML = '<div class="hof-loading">Cargando tributos\u2026</div>';
+            fetch('/api/tributes')
+                .then(function(r) { return r.json(); })
+                .then(function(tributes) {
+                    if (!tributes.length) {
+                        body.innerHTML = '<div class="hof-empty">' +
+                            '<svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>' +
+                            '<p>No hay tributos a\u00fan</p><p style="font-size:.8rem;">Cuando des de baja a un analista, su tributo aparecer\u00e1 aqu\u00ed.</p></div>';
+                        return;
+                    }
+                    body.innerHTML = '';
+                    tributes.forEach(function(t) {
+                        var card = document.createElement('div');
+                        card.className = 'hof-card';
+                        card.innerHTML =
+                            '<img src="' + t.url + '" alt="' + t.name + '" loading="lazy" onclick="openLightbox(\'' + t.url + '\')">' +
+                            '<div class="hof-card-info">' +
+                                '<span class="hof-card-name">' + t.name + '</span>' +
+                                '<span class="hof-card-date">' + t.created + '</span>' +
+                            '</div>' +
+                            '<a class="hof-card-dl" href="' + t.url + '" download title="Descargar">' +
+                                '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>' +
+                            '</a>';
+                        body.appendChild(card);
+                    });
+                })
+                .catch(function() {
+                    body.innerHTML = '<div class="hof-loading">Error al cargar tributos</div>';
+                });
+        }
+
+        /* Lightbox */
+        var _lightbox = null;
+        function openLightbox(url) {
+            if (_lightbox) _lightbox.remove();
+            _lightbox = document.createElement('div');
+            _lightbox.className = 'hof-lightbox';
+            _lightbox.onclick = function() { closeLightbox(); };
+            _lightbox.innerHTML = '<img src="' + url + '">';
+            document.body.appendChild(_lightbox);
+            requestAnimationFrame(function() { _lightbox.classList.add('visible'); });
+        }
+        function closeLightbox() {
+            if (!_lightbox) return;
+            _lightbox.classList.remove('visible');
+            setTimeout(function() { if (_lightbox) { _lightbox.remove(); _lightbox = null; } }, 300);
+        }
+        document.addEventListener('keydown', function(e) {
+            if (e.key === 'Escape') {
+                if (_lightbox) closeLightbox();
+                else if (document.getElementById('hofModal').classList.contains('visible')) closeHallOfFame();
+                else if (document.getElementById('tributeModal').classList.contains('visible')) closeTributeModal();
+            }
+        });
     </script>
 </body>
 </html>

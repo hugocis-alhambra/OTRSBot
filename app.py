@@ -10,10 +10,11 @@ from datetime import datetime, timedelta
 
 from functools import wraps
 
-from flask import Flask, render_template, request, jsonify, redirect, url_for, Response, session
+from flask import Flask, render_template, request, jsonify, redirect, url_for, Response, session, send_file
 from db import get_new_tickets, assign_tickets, get_all_states, get_analyst_pending_tickets, get_analyst_resolved_today, get_owner_tickets, add_note_to_ticket, resolve_ticket, get_tickets_by_owner_date_range
 from config import N1_ANALYSTS, WEB_PORT, OTRS_API, FLASK_DEBUG, TEAMS_WEBHOOK_URL, TEAMS_MONITOR_URL, TEAMS_SETUP_URL, SMTP_CONFIG, AUTH_USER, AUTH_PASSWORD, SECRET_KEY, VT_API_KEY, STELLAR_URL, STELLAR_USERNAME, STELLAR_API_KEY
 from schedule import parse_schedule, auto_detect_names, HAS_OPENPYXL
+from tribute import generate_tribute
 import requests as http_requests
 import smtplib
 from email.mime.text import MIMEText
@@ -2816,7 +2817,7 @@ def api_health_check():
         params = {"UserLogin": OTRS_API["user"], "Password": OTRS_API["password"],
                   "Limit": 1, "States": "new"}
         r = _req.get(f"{OTRS_API['base_url']}/TicketSearch/_",
-                     params=params, timeout=10, verify=False)
+                     params=params, timeout=10)
         ms = int((time.time() - t0) * 1000)
         health["checks"]["otrs_read"] = {
             "ok": r.status_code == 200, "ms": ms,
@@ -2835,7 +2836,7 @@ def api_health_check():
                      params={"UserLogin": OTRS_API_WRITE["user"],
                              "Password": OTRS_API_WRITE["password"],
                              "Limit": 1, "States": "new"},
-                     timeout=10, verify=False)
+                     timeout=10)
         ms = int((time.time() - t0) * 1000)
         health["checks"]["otrs_write"] = {"ok": r.status_code == 200, "ms": ms}
     except Exception as e:
@@ -3125,38 +3126,41 @@ def api_stellar_resolve_combined():
 
     errors = []
 
-    # 1. Close Stellar case (if case_id provided)
-    if case_id:
-        stellar = _get_stellar()
-        if stellar:
-            try:
-                updates = {
-                    "status": "Resolved",
-                    "resolution": resolution,
-                }
-                if assignee:
-                    updates["assignee"] = assignee
-                stellar.update_case(case_id, updates)
-                # Close alerts too
-                try:
-                    stellar.assign_case_alerts(case_id, status="Closed")
-                except Exception as exc:
-                    import logging
-                    logging.getLogger(__name__).warning("assign_case_alerts on resolve failed: %s", exc)
-            except Exception as e:
-                errors.append(f"Stellar: {e}")
-            # Add comment to Stellar case
-            if comment:
-                try:
-                    stellar.add_comment(case_id, comment)
-                except Exception as e:
-                    errors.append(f"Stellar comment: {e}")
+    # 1. Close Stellar + OTRS en paralelo
+    from concurrent.futures import ThreadPoolExecutor, as_completed
 
-    # 3. Resolve OTRS ticket
-    try:
+    def _stellar_close():
+        """Cierra caso Stellar: update_case + alerts + comment."""
+        stellar = _get_stellar()
+        if not stellar:
+            return
+        updates = {"status": "Resolved", "resolution": resolution}
+        if assignee:
+            updates["assignee"] = assignee
+        stellar.update_case(case_id, updates)
+        try:
+            stellar.assign_case_alerts(case_id, status="Closed")
+        except Exception as exc:
+            import logging
+            logging.getLogger(__name__).warning("assign_case_alerts on resolve failed: %s", exc)
+        if comment:
+            stellar.add_comment(case_id, comment)
+
+    def _otrs_resolve():
         resolve_ticket(ticket_id)
-    except Exception as e:
-        errors.append(f"Resolver OTRS: {e}")
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        futures = {}
+        if case_id:
+            futures[pool.submit(_stellar_close)] = "Stellar"
+        futures[pool.submit(_otrs_resolve)] = "OTRS"
+
+        for future in as_completed(futures):
+            label = futures[future]
+            try:
+                future.result()
+            except Exception as e:
+                errors.append(f"{label}: {e}")
 
     if errors:
         return jsonify({"ok": False, "errors": errors}), 500
@@ -3335,10 +3339,12 @@ def api_add_analyst():
 
 @app.route("/api/settings/analysts", methods=["DELETE"])
 def api_remove_analyst():
-    """Eliminar un analista de cualquier nivel."""
+    """Eliminar un analista de cualquier nivel (genera tributo si se indican fechas)."""
     data = request.get_json(silent=True) or {}
     email = data.get("email", "").strip().lower()
     tier = data.get("tier", "n1").lower()
+    date_from = data.get("date_from", "").strip()
+    date_to = data.get("date_to", "").strip()
     if not email:
         return jsonify({"error": "Email requerido"}), 400
     key = TIER_KEYS.get(tier)
@@ -3353,7 +3359,51 @@ def api_remove_analyst():
     analysts.remove(email)
     settings[key] = analysts
     _save_settings(settings)
-    return jsonify({"analysts": analysts})
+
+    # Generar tributo si se proporcionaron fechas
+    tribute_file = None
+    if date_from and date_to:
+        local_part = email.split("@")[0]
+        name = local_part.replace(".", " ").title()
+        try:
+            path = generate_tribute(name, date_from, date_to)
+            tribute_file = os.path.basename(path)
+        except Exception:
+            pass  # no bloquear la eliminación por fallo en tributo
+
+    return jsonify({"analysts": analysts, "tribute": tribute_file})
+
+
+@app.route("/tributes/<path:filename>")
+@require_login
+def serve_tribute(filename):
+    """Servir imágenes de tributos."""
+    safe = os.path.basename(filename)
+    tribute_path = os.path.join("tributes", safe)
+    if not os.path.isfile(tribute_path):
+        return "Not found", 404
+    return send_file(tribute_path, mimetype="image/png")
+
+
+@app.route("/api/tributes")
+@require_login
+def api_list_tributes():
+    """Listar todos los tributos generados."""
+    tributes_dir = "tributes"
+    if not os.path.isdir(tributes_dir):
+        return jsonify([])
+    files = []
+    for f in sorted(os.listdir(tributes_dir)):
+        if f.lower().endswith(".png"):
+            name_part = f.replace("_tribute.png", "").replace("_", " ").title()
+            stat = os.stat(os.path.join(tributes_dir, f))
+            files.append({
+                "filename": f,
+                "name": name_part,
+                "url": f"/tributes/{f}",
+                "created": datetime.fromtimestamp(stat.st_mtime).strftime("%d/%m/%Y"),
+            })
+    return jsonify(files)
 
 
 @app.route("/api/settings/vacations", methods=["POST"])

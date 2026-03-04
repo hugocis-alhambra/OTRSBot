@@ -4,11 +4,6 @@ import time as _time
 from datetime import datetime
 from config import OTRS_API, OTRS_API_WRITE
 
-# Desactivar warnings de SSL si el certificado es autofirmado
-requests.packages.urllib3.disable_warnings(
-    requests.packages.urllib3.exceptions.InsecureRequestWarning
-)
-
 
 # ─── Cache con TTL ───────────────────────────────────────────────────────────
 
@@ -62,6 +57,10 @@ AUTH = {"UserLogin": OTRS_API["user"], "Password": OTRS_API["password"]}
 BASE_URL_W = OTRS_API_WRITE["base_url"]
 AUTH_W = {"UserLogin": OTRS_API_WRITE["user"], "Password": OTRS_API_WRITE["password"]}
 
+# Sesiones reutilizables (connection pooling / keep-alive)
+_session_read = requests.Session()
+_session_write = requests.Session()
+
 
 # ─── Helpers de bajo nivel ───────────────────────────────────────────────────
 
@@ -70,18 +69,17 @@ def _api_get(endpoint, params=None):
     p = {**AUTH}
     if params:
         p.update(params)
-    r = requests.get(f"{BASE_URL}/{endpoint}", params=p, timeout=15, verify=False)
+    r = _session_read.get(f"{BASE_URL}/{endpoint}", params=p, timeout=15)
     r.raise_for_status()
     return r.json()
 
 
 def _api_patch(data):
     """PATCH /UpdateTicket en el webservice BDNOTIF."""
-    r = requests.patch(
+    r = _session_write.patch(
         f"{BASE_URL_W}/UpdateTicket",
         json={**AUTH_W, **data},
         timeout=15,
-        verify=False,
     )
     r.raise_for_status()
     return r.json()

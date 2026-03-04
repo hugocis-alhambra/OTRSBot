@@ -6,6 +6,7 @@ Only v1 REST endpoints.
 
 import time
 import logging
+from concurrent.futures import ThreadPoolExecutor, as_completed
 
 import requests
 
@@ -23,12 +24,13 @@ class StellarCyberAPI:
         self.api_key = api_key
         self._token: str | None = None
         self._token_expiry: float = 0
+        self._session = requests.Session()
 
     # ── Authentication ───────────────────────────────────────────
 
     def _authenticate(self):
         url = f"{self.base_url}/connect/api/v1/access_token"
-        resp = requests.post(
+        resp = self._session.post(
             url,
             headers={"Authorization": f"Bearer {self.api_key}"},
             timeout=30,
@@ -55,19 +57,19 @@ class StellarCyberAPI:
 
     def _get(self, path: str, params: dict | None = None):
         url = f"{self.base_url}/connect/api{path}"
-        resp = requests.get(url, headers=self._headers(), params=params, timeout=60)
+        resp = self._session.get(url, headers=self._headers(), params=params, timeout=60)
         resp.raise_for_status()
         return resp.json()
 
     def _put(self, path: str, payload: dict):
         url = f"{self.base_url}/connect/api{path}"
-        resp = requests.put(url, headers=self._headers(), json=payload, timeout=60)
+        resp = self._session.put(url, headers=self._headers(), json=payload, timeout=60)
         resp.raise_for_status()
         return resp.json()
 
     def _post(self, path: str, payload: dict):
         url = f"{self.base_url}/connect/api{path}"
-        resp = requests.post(url, headers=self._headers(), json=payload, timeout=60)
+        resp = self._session.post(url, headers=self._headers(), json=payload, timeout=60)
         resp.raise_for_status()
         return resp.json()
 
@@ -125,23 +127,38 @@ class StellarCyberAPI:
         if comments:
             payload["comments"] = comments
         url = f"{self.base_url}/connect/api/update_ser"
-        resp = requests.post(url, headers=self._headers(), json=payload, timeout=60)
+        resp = self._session.post(url, headers=self._headers(), json=payload, timeout=60)
         resp.raise_for_status()
         return resp.json()
 
-    def assign_case_alerts(self, case_id: str, status: str = "In Progress"):
-        """Set status on all alerts belonging to a case via update_ser."""
+    def assign_case_alerts(self, case_id: str, status: str = "In Progress",
+                            max_workers: int = 8):
+        """Set status on all alerts belonging to a case via update_ser (parallel)."""
         alerts = self.get_case_alerts(case_id)
         log.info("assign_case_alerts(%s): %d alerts, status=%s",
                  case_id, len(alerts), status)
+        tasks = []
         for alert in alerts:
             alert_id = alert.get("_id") or alert.get("id", "")
             index = alert.get("_index", "")
             if not alert_id or not index:
                 log.warning("Alert missing _id or _index, keys: %s", list(alert.keys()))
                 continue
-            try:
-                log.info("Updating alert %s status -> %s", alert_id[:40], status)
-                self.update_alert_status(index, alert_id, status)
-            except Exception as e:
-                log.warning("Failed to update alert %s: %s", alert_id[:40], e)
+            tasks.append((index, alert_id))
+
+        if not tasks:
+            return
+
+        workers = min(max_workers, len(tasks))
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            futures = {
+                pool.submit(self.update_alert_status, idx, aid, status): aid
+                for idx, aid in tasks
+            }
+            for future in as_completed(futures):
+                aid = futures[future]
+                try:
+                    future.result()
+                    log.info("Updated alert %s status -> %s", aid[:40], status)
+                except Exception as e:
+                    log.warning("Failed to update alert %s: %s", aid[:40], e)

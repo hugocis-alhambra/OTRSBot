@@ -16,6 +16,7 @@ LABEL maintainer="SOC Team" \
 RUN apt-get update && apt-get install -y --no-install-recommends \
         curl \
         tzdata \
+        fonts-dejavu-core \
     && rm -rf /var/lib/apt/lists/*
 
 # Zona horaria
@@ -27,16 +28,16 @@ COPY --from=builder /install /usr/local
 WORKDIR /app
 
 # Copiar código fuente
-COPY app.py config.py db.py schedule.py stellar_api.py ./
+COPY app.py config.py db.py schedule.py stellar_api.py tribute.py ./
 COPY templates/ templates/
 COPY static/ static/
 COPY .env.example .env.example
 
 # Crear directorios de datos que la app necesita en runtime
-RUN mkdir -p historico planner
+RUN mkdir -p historico planner tributes
 
 # Volúmenes para datos persistentes
-VOLUME ["/app/historico", "/app/planner"]
+VOLUME ["/app/historico", "/app/planner", "/app/tributes"]
 
 # Usuario no-root para producción
 RUN groupadd -r otrsbot && useradd -r -g otrsbot -d /app otrsbot \
