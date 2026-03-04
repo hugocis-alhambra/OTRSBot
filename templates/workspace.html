@@ -8,6 +8,7 @@
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
     <link rel="icon" href="{{ url_for('static', filename='logo.ico') }}" type="image/x-icon">
     <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+    <script src="{{ url_for('static', filename='csrf.js') }}"></script>
     <style>
         /* ── Workspace-specific styles ── */
         .ws-hero {
@@ -1980,10 +1981,14 @@
 
     function renderBody(text) {
         if (!text) return '';
-        // 1. Decode HTML entities first (via DOM)
-        var tmp = document.createElement('textarea');
-        tmp.innerHTML = text;
-        var decoded = tmp.value;
+        // 1. Decode HTML entities safely (DOMParser, no script execution)
+        var decoded;
+        try {
+            var doc = new DOMParser().parseFromString(text, 'text/html');
+            decoded = doc.body.textContent || '';
+        } catch (e) {
+            decoded = text;
+        }
         // 2. Clean up email artifacts before escaping
         // Remove <mailto:...> and <tel:...> inline refs
         decoded = decoded.replace(/<mailto:[^>]+>/g, '');

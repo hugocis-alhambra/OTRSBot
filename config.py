@@ -3,19 +3,26 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
+def _require_env(var: str) -> str:
+    """Exige que una variable de entorno esté definida y no vacía."""
+    val = os.environ.get(var, "").strip()
+    if not val:
+        raise RuntimeError(f"Variable de entorno '{var}' no definida. Configúrala en .env")
+    return val
+
 # Configuración de la API REST de OTRS (GenericInterface)
 # Webservice "oneseq" — solo lectura (TicketSearch, TicketGet)
 OTRS_API = {
-    "base_url": os.environ["OTRS_API_URL"],
-    "user": os.environ["OTRS_API_USER"],
-    "password": os.environ["OTRS_API_PASSWORD"],
+    "base_url": _require_env("OTRS_API_URL"),
+    "user": _require_env("OTRS_API_USER"),
+    "password": _require_env("OTRS_API_PASSWORD"),
 }
 
 # Webservice "BDNOTIF" — escritura (UpdateTicket, NewTicket)
 OTRS_API_WRITE = {
-    "base_url": os.environ["OTRS_API_WRITE_URL"],
-    "user": os.environ["OTRS_API_WRITE_USER"],
-    "password": os.environ["OTRS_API_WRITE_PASSWORD"],
+    "base_url": _require_env("OTRS_API_WRITE_URL"),
+    "user": _require_env("OTRS_API_WRITE_USER"),
+    "password": _require_env("OTRS_API_WRITE_PASSWORD"),
 }
 
 # Analistas N1 disponibles para asignación
@@ -46,10 +53,10 @@ SMTP_CONFIG = {
 # VirusTotal
 VT_API_KEY = os.environ.get("VT_API_KEY", "").strip()
 
-# Autenticación web
-AUTH_USER = os.environ.get("AUTH_USER", "admin").strip()
-AUTH_PASSWORD = os.environ.get("AUTH_PASSWORD", "otrsbot2026").strip()
-SECRET_KEY = os.environ.get("SECRET_KEY", "change-me-in-production").strip()
+# Autenticación web (obligatorias)
+AUTH_USER = _require_env("AUTH_USER")
+AUTH_PASSWORD = _require_env("AUTH_PASSWORD")
+SECRET_KEY = _require_env("SECRET_KEY")
 
 # Stellar Cyber
 STELLAR_URL = os.environ.get("STELLAR_URL", "").strip()

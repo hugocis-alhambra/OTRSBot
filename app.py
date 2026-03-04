@@ -11,6 +11,7 @@ from datetime import datetime, timedelta
 from functools import wraps
 
 from flask import Flask, render_template, request, jsonify, redirect, url_for, Response, session, send_file
+from flask_wtf.csrf import CSRFProtect, generate_csrf
 from db import get_new_tickets, assign_tickets, get_all_states, get_analyst_pending_tickets, get_analyst_resolved_today, get_owner_tickets, add_note_to_ticket, resolve_ticket, get_tickets_by_owner_date_range
 from config import N1_ANALYSTS, WEB_PORT, OTRS_API, FLASK_DEBUG, TEAMS_WEBHOOK_URL, TEAMS_MONITOR_URL, TEAMS_SETUP_URL, SMTP_CONFIG, AUTH_USER, AUTH_PASSWORD, SECRET_KEY, VT_API_KEY, STELLAR_URL, STELLAR_USERNAME, STELLAR_API_KEY
 from schedule import parse_schedule, auto_detect_names, HAS_OPENPYXL
@@ -24,6 +25,7 @@ app = Flask(__name__)
 app.secret_key = SECRET_KEY
 app.config["SESSION_COOKIE_HTTPONLY"] = True
 app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
+csrf = CSRFProtect(app)
 
 # ── Stellar Cyber API client (lazy init) ──
 _stellar_api = None
@@ -65,6 +67,8 @@ def no_cache_authenticated(response):
     """Evita que el navegador cachee páginas autenticadas (para que logout funcione)."""
     if not request.path.startswith("/static/"):
         response.headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
+    # Exponer CSRF token como cookie legible por JS para peticiones AJAX
+    response.set_cookie("csrf_token", generate_csrf(), samesite="Lax", httponly=False)
     return response
 
 
@@ -528,9 +532,9 @@ def send_teams_notification(severity, count, customer, analyst, ticket_numbers,
 
 # ── Canal de monitorización (Teams) ──────────────────────────────────────
 
-def _send_monitor(card_body):
-    """Envía una Adaptive Card al canal de monitorización."""
-    if not TEAMS_MONITOR_URL:
+def _send_teams_card(webhook_url, card_body, label="Teams"):
+    """Envía una Adaptive Card a un webhook de Teams."""
+    if not webhook_url:
         return
     card = {
         "type": "message",
@@ -545,11 +549,16 @@ def _send_monitor(card_body):
         }],
     }
     try:
-        resp = http_requests.post(TEAMS_MONITOR_URL, json=card, timeout=10)
+        resp = http_requests.post(webhook_url, json=card, timeout=10)
         if resp.status_code not in (200, 202):
-            auto_assign_log(f"Monitor webhook error: HTTP {resp.status_code}")
+            auto_assign_log(f"{label} webhook error: HTTP {resp.status_code}")
     except Exception as e:
-        auto_assign_log(f"Monitor webhook error: {e}")
+        auto_assign_log(f"{label} webhook error: {e}")
+
+
+def _send_monitor(card_body):
+    """Envía una Adaptive Card al canal de monitorización."""
+    _send_teams_card(TEAMS_MONITOR_URL, card_body, "Monitor")
 
 
 # ── Canal de set-up (Teams) ──────────────────────────────────────────────
@@ -568,26 +577,7 @@ def _get_external_ip():
 
 def _send_setup(card_body):
     """Envía una Adaptive Card al canal de set-up."""
-    if not TEAMS_SETUP_URL:
-        return
-    card = {
-        "type": "message",
-        "attachments": [{
-            "contentType": "application/vnd.microsoft.card.adaptive",
-            "content": {
-                "$schema": "http://adaptivecards.io/schemas/adaptive-card.json",
-                "type": "AdaptiveCard",
-                "version": "1.4",
-                "body": card_body,
-            },
-        }],
-    }
-    try:
-        resp = http_requests.post(TEAMS_SETUP_URL, json=card, timeout=10)
-        if resp.status_code not in (200, 202):
-            auto_assign_log(f"Setup webhook error: HTTP {resp.status_code}")
-    except Exception as e:
-        auto_assign_log(f"Setup webhook error: {e}")
+    _send_teams_card(TEAMS_SETUP_URL, card_body, "Setup")
 
 
 def monitor_setup_info():
@@ -638,15 +628,9 @@ def monitor_setup_info():
             "type": "ColumnSet",
             "columns": [
                 {"type": "Column", "width": "stretch", "items": [
-                    {"type": "TextBlock", "text": "Usuario",
+                    {"type": "TextBlock", "text": "Acceso",
                      "size": "Small", "isSubtle": True, "spacing": "None"},
-                    {"type": "TextBlock", "text": f"**`{AUTH_USER}`**",
-                     "size": "Medium", "spacing": "None"},
-                ]},
-                {"type": "Column", "width": "stretch", "items": [
-                    {"type": "TextBlock", "text": "Contraseña",
-                     "size": "Small", "isSubtle": True, "spacing": "None"},
-                    {"type": "TextBlock", "text": f"**`{AUTH_PASSWORD}`**",
+                    {"type": "TextBlock", "text": "**Credenciales en `.env`**",
                      "size": "Medium", "spacing": "None"},
                 ]},
             ],
@@ -707,31 +691,32 @@ def monitor_bot_started(analysts, busy_analysts):
         pass
 
 
-def monitor_bot_stopped(analysts):
-    """🔴 Notifica que el bot se ha detenido con resumen del día."""
-    now_str = datetime.now().strftime("%H:%M")
+# ── Helpers compartidos para métricas de monitorización ──────────────────
 
+def _load_monitor_metrics(analysts):
+    """Carga daily_assigned, real_load, stale y resolved para los analistas."""
     with auto_assign_lock:
         daily_assigned = dict(auto_assign_state.get("daily_assigned", {}))
-
     real_load, stale, pending_ids, _ = _get_analyst_load(analysts)
     resolved = _calc_resolved(analysts, pending_ids)
+    return daily_assigned, real_load, stale, resolved
 
-    total_assigned = sum(daily_assigned.get(a, 0) for a in analysts)
-    total_resolved = sum(resolved.get(a, 0) for a in analysts)
-    total_pending = sum(real_load.get(a, 0) for a in analysts)
-    pct = round(total_resolved / total_assigned * 100) if total_assigned else 0
 
-    analyst_rows = []
+def _build_analyst_rows(analysts, daily_assigned, resolved, real_load, stale, *, fmt):
+    """Genera lista de ColumnSets con nombre + métricas por analista.
+
+    ``fmt`` recibe (asignados, resueltos, pendientes, warning_str) y devuelve
+    el texto de la columna derecha.
+    """
+    rows = []
     for a in sorted(analysts, key=lambda x: daily_assigned.get(x, 0), reverse=True):
         name = a.split("@")[0]
         asig = daily_assigned.get(a, 0)
         res = resolved.get(a, 0)
         pend = real_load.get(a, 0)
         st = stale.get(a, 0)
-        p = round(res / asig * 100) if asig else 0
         warn = f" ⚠️{st}" if st else ""
-        analyst_rows.append({
+        rows.append({
             "type": "ColumnSet",
             "spacing": "Small",
             "columns": [
@@ -740,12 +725,29 @@ def monitor_bot_stopped(analysts):
                 ]},
                 {"type": "Column", "width": "auto", "items": [
                     {"type": "TextBlock",
-                     "text": f"{asig}→{res}✓ ({p}%) · {pend}⏳{warn}",
+                     "text": fmt(asig, res, pend, warn),
                      "size": "Small", "isSubtle": True,
                      "horizontalAlignment": "Right"},
                 ]},
             ],
         })
+    return rows
+
+
+def monitor_bot_stopped(analysts):
+    """🔴 Notifica que el bot se ha detenido con resumen del día."""
+    now_str = datetime.now().strftime("%H:%M")
+    daily_assigned, real_load, stale, resolved = _load_monitor_metrics(analysts)
+
+    total_assigned = sum(daily_assigned.get(a, 0) for a in analysts)
+    total_resolved = sum(resolved.get(a, 0) for a in analysts)
+    total_pending = sum(real_load.get(a, 0) for a in analysts)
+    pct = round(total_resolved / total_assigned * 100) if total_assigned else 0
+
+    analyst_rows = _build_analyst_rows(
+        analysts, daily_assigned, resolved, real_load, stale,
+        fmt=lambda a, r, p, w: f"{a}→{r}✓ ({round(r/a*100) if a else 0}%) · {p}⏳{w}",
+    )
 
     _send_monitor([
         {
@@ -799,12 +801,7 @@ def monitor_bot_stopped(analysts):
 def monitor_hourly_pulse(analysts):
     """📊 Envía pulso horario con estado actual."""
     now_str = datetime.now().strftime("%H:%M")
-
-    with auto_assign_lock:
-        daily_assigned = dict(auto_assign_state.get("daily_assigned", {}))
-
-    real_load, stale, pending_ids, _ = _get_analyst_load(analysts)
-    resolved = _calc_resolved(analysts, pending_ids)
+    daily_assigned, real_load, stale, resolved = _load_monitor_metrics(analysts)
 
     total_assigned = sum(daily_assigned.get(a, 0) for a in analysts)
     total_resolved = sum(resolved.get(a, 0) for a in analysts)
@@ -813,29 +810,10 @@ def monitor_hourly_pulse(analysts):
     total_stale = sum(stale.get(a, 0) for a in analysts)
     status_icon = "🟢" if total_stale == 0 else "🟡" if total_stale < 5 else "🔴"
 
-    analyst_rows = []
-    for a in sorted(analysts, key=lambda x: daily_assigned.get(x, 0), reverse=True):
-        name = a.split("@")[0]
-        asig = daily_assigned.get(a, 0)
-        res = resolved.get(a, 0)
-        pend = real_load.get(a, 0)
-        st = stale.get(a, 0)
-        warn = f" ⚠️{st}" if st else ""
-        analyst_rows.append({
-            "type": "ColumnSet",
-            "spacing": "Small",
-            "columns": [
-                {"type": "Column", "width": "stretch", "items": [
-                    {"type": "TextBlock", "text": f"**{name}**", "size": "Small"},
-                ]},
-                {"type": "Column", "width": "auto", "items": [
-                    {"type": "TextBlock",
-                     "text": f"{asig}↑ {res}✓ {pend}⏳{warn}",
-                     "size": "Small", "isSubtle": True,
-                     "horizontalAlignment": "Right"},
-                ]},
-            ],
-        })
+    analyst_rows = _build_analyst_rows(
+        analysts, daily_assigned, resolved, real_load, stale,
+        fmt=lambda a, r, p, w: f"{a}↑ {r}✓ {p}⏳{w}",
+    )
 
     _send_monitor([
         {
@@ -882,10 +860,7 @@ def monitor_hourly_pulse(analysts):
 
 def monitor_shift_change(old_am, new_am, analysts):
     """📋 Notifica cambio de turno AM/PM a las 14:00."""
-    with auto_assign_lock:
-        daily_assigned = dict(auto_assign_state.get("daily_assigned", {}))
-    real_load, _, pending_ids, _ = _get_analyst_load(analysts)
-    resolved = _calc_resolved(analysts, pending_ids)
+    daily_assigned, real_load, stale, resolved = _load_monitor_metrics(analysts)
 
     total_assigned = sum(daily_assigned.get(a, 0) for a in analysts)
     total_resolved = sum(resolved.get(a, 0) for a in analysts)
@@ -2070,17 +2045,17 @@ def historico_view():
     lines = []
     selected_label = ""
     if selected:
-        # Sanitize: prevent path traversal
-        safe = selected.replace("\\", "/")
-        if ".." not in safe:
-            full_path = os.path.join(HISTORICO_DIR, safe)
-            if os.path.isfile(full_path) and full_path.startswith(HISTORICO_DIR):
-                try:
-                    with open(full_path, "r", encoding="utf-8") as f:
-                        lines = [l.rstrip() for l in f.readlines()]
-                    selected_label = os.path.basename(full_path)
-                except Exception:
-                    pass
+        # Sanitize: prevent path traversal using resolved absolute paths
+        from pathlib import Path
+        base = Path(HISTORICO_DIR).resolve()
+        target = (base / selected).resolve()
+        if target.is_relative_to(base) and target.is_file():
+            try:
+                with open(target, "r", encoding="utf-8") as f:
+                    lines = [l.rstrip() for l in f.readlines()]
+                selected_label = target.name
+            except Exception:
+                pass
 
     stats = _parse_log_stats(lines) if lines else {}
 
@@ -2096,14 +2071,13 @@ def historico_view():
 
 def _read_log_safe(rel_path):
     """Lee un fichero de log con validación de path traversal. Retorna lista de lineas o None."""
-    safe = rel_path.replace("\\", "/")
-    if ".." in safe:
-        return None
-    full_path = os.path.join(HISTORICO_DIR, safe)
-    if not os.path.isfile(full_path) or not full_path.startswith(HISTORICO_DIR):
+    from pathlib import Path
+    base = Path(HISTORICO_DIR).resolve()
+    target = (base / rel_path).resolve()
+    if not target.is_relative_to(base) or not target.is_file():
         return None
     try:
-        with open(full_path, "r", encoding="utf-8") as f:
+        with open(target, "r", encoding="utf-8") as f:
             return [l.rstrip() for l in f.readlines()]
     except Exception:
         return None

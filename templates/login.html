@@ -8,7 +8,7 @@
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
     <link rel="icon" href="{{ url_for('static', filename='logo.ico') }}" type="image/x-icon">
     <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
-</head>
+    <script src="{{ url_for('static', filename='csrf.js') }}"></script>
 <body>
     <div class="login-wrapper">
         <div class="login-card">
@@ -25,6 +25,7 @@
                 </div>
                 {% endif %}
                 <form method="POST" action="/login">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                     <div class="form-group">
                         <label for="username">Usuario</label>
                         <input type="text" id="username" name="username" class="form-input"
