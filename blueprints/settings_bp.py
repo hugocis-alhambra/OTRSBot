@@ -14,7 +14,7 @@ from services.settings_service import (
     get_schedule_settings, CONFIG_DEFAULTS,
 )
 from services.schedule_service import (
-    get_current_schedule, get_busy_analysts,
+    get_current_schedule, get_busy_analysts, get_today_schedule,
     _schedule_cache, _resolve_schedule_path,
 )
 
