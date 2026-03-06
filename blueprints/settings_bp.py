@@ -1,7 +1,7 @@
 import logging
 import os
 import re as _re
-from datetime import datetime
+from datetime import datetime, timedelta
 
 _logger = logging.getLogger(__name__)
 
@@ -422,3 +422,197 @@ def api_delete_template():
     settings["templates"] = new_list
     _save_settings(settings)
     return jsonify({"ok": True, "templates": new_list})
+
+
+# ── Planner (Excel) CRUD ────────────────────────────────────────────────────
+
+PLANNER_PATH = os.path.join("planner", "planner-2026.xlsx")
+PLANNER_SHEET = "t_planning_data"
+
+# Column indices in t_planning_data (0-based)
+_PLANNER_COLS = [
+    "date", "dow", "workday", "pto_l1", "pto_l2",
+    "oncall_l1", "oncall_l2", "checklist", "monitoring_am",
+    "otrs", "monitoring_pm", "bubble",
+]
+_PLANNER_LABELS = {
+    "oncall_l1": "On Call 24x7 L1",
+    "oncall_l2": "On Call 24x7 L2",
+    "checklist": "Checklist",
+    "monitoring_am": "Monitoring AM",
+    "otrs": "OTRS",
+    "monitoring_pm": "Monitoring PM",
+    "bubble": "Bubble",
+}
+# Editable columns (indices into _PLANNER_COLS)
+_EDITABLE = {"oncall_l1", "oncall_l2", "checklist", "monitoring_am", "otrs", "monitoring_pm", "bubble"}
+
+
+def _iso_week_dates(year, week):
+    """Return list of 7 dates (Mon–Sun) for the given ISO year/week."""
+    jan4 = datetime(year, 1, 4)
+    start = jan4 - timedelta(days=jan4.isoweekday() - 1) + timedelta(weeks=week - 1)
+    return [start + timedelta(days=i) for i in range(7)]
+
+
+def _read_planner_week(year, week):
+    """Read planner data for a given ISO week."""
+    import openpyxl
+
+    if not os.path.isfile(PLANNER_PATH):
+        return None, "Archivo no encontrado: " + PLANNER_PATH
+
+    wb = openpyxl.load_workbook(PLANNER_PATH, data_only=True)
+    ws = wb[PLANNER_SHEET]
+
+    week_dates = _iso_week_dates(year, week)
+    date_strs = {d.strftime("%Y-%m-%d") for d in week_dates}
+
+    rows = []
+    for row in ws.iter_rows(min_row=2, max_col=12, values_only=True):
+        cell_date = row[0]
+        if cell_date is None:
+            continue
+        if isinstance(cell_date, datetime):
+            ds = cell_date.strftime("%Y-%m-%d")
+        else:
+            ds = str(cell_date)[:10]
+        if ds in date_strs:
+            rows.append({
+                "date": ds,
+                "dow": row[1] or "",
+                "workday": row[2] if row[2] is not None else "",
+                "pto_l1": row[3] if row[3] is not None else "",
+                "pto_l2": row[4] if row[4] is not None else "",
+                "oncall_l1": row[5] or "",
+                "oncall_l2": row[6] or "",
+                "checklist": row[7] or "",
+                "monitoring_am": row[8] or "",
+                "otrs": row[9] or "",
+                "monitoring_pm": row[10] or "",
+                "bubble": row[11] or "",
+            })
+    wb.close()
+
+    rows.sort(key=lambda r: r["date"])
+    return rows, None
+
+
+def _read_planner_resources():
+    """Read eligible resource names from lookup sheets."""
+    import openpyxl
+
+    if not os.path.isfile(PLANNER_PATH):
+        return {}
+
+    wb = openpyxl.load_workbook(PLANNER_PATH, data_only=True)
+    resources = {}
+
+    sheet_map = {
+        "checklist": ("lv_resources_checklist", 1),
+        "monitoring_am": ("lv_resources_monitoring", 1),
+        "monitoring_pm": ("lv_resources_monitoring_aft", 1),
+        "otrs": ("lv_resources_otrs", 1),
+        "oncall_l1": ("lv_resources_24x7", 1),
+        "oncall_l2": ("lv_resources_24x7", 1),
+    }
+
+    for role, (sheet_name, name_col) in sheet_map.items():
+        if sheet_name in wb.sheetnames:
+            ws = wb[sheet_name]
+            names = set()
+            for row in ws.iter_rows(min_row=2, values_only=True):
+                if row[name_col]:
+                    names.add(str(row[name_col]))
+            resources[role] = sorted(names)
+
+    # For oncall, use resource names from lv_resources_24x7 col 1 (name)
+    if "lv_resources_24x7" in wb.sheetnames:
+        ws = wb["lv_resources_24x7"]
+        names_24x7 = set()
+        for row in ws.iter_rows(min_row=2, values_only=True):
+            if row[1]:  # resource_name (col B)
+                names_24x7.add(str(row[1]))
+        if names_24x7:
+            resources["oncall_l1"] = sorted(names_24x7)
+            resources["oncall_l2"] = sorted(names_24x7)
+
+    # Bubble values (static list)
+    resources["bubble"] = ["ALFA", "BETA"]
+
+    wb.close()
+    return resources
+
+
+@settings_bp.route("/api/planner")
+def api_get_planner():
+    """Return planner data for a given ISO week."""
+    if not HAS_OPENPYXL:
+        return jsonify({"error": "openpyxl no instalado"}), 400
+
+    year = request.args.get("year", type=int, default=datetime.now().year)
+    week = request.args.get("week", type=int, default=datetime.now().isocalendar()[1])
+
+    rows, err = _read_planner_week(year, week)
+    if err:
+        return jsonify({"error": err}), 400
+
+    resources = _read_planner_resources()
+    return jsonify({
+        "year": year,
+        "week": week,
+        "rows": rows,
+        "resources": resources,
+        "editable": list(_EDITABLE),
+        "labels": _PLANNER_LABELS,
+    })
+
+
+@settings_bp.route("/api/planner", methods=["POST"])
+def api_update_planner():
+    """Update a cell in the planner Excel."""
+    if not HAS_OPENPYXL:
+        return jsonify({"error": "openpyxl no instalado"}), 400
+
+    import openpyxl
+
+    data = request.get_json(silent=True) or {}
+    date_str = data.get("date", "").strip()
+    column = data.get("column", "").strip()
+    value = data.get("value", "")
+
+    if not date_str or not column:
+        return jsonify({"error": "date y column son obligatorios"}), 400
+    if column not in _EDITABLE:
+        return jsonify({"error": f"Columna '{column}' no es editable"}), 400
+
+    col_idx = _PLANNER_COLS.index(column)  # 0-based
+
+    if not os.path.isfile(PLANNER_PATH):
+        return jsonify({"error": "Archivo no encontrado: " + PLANNER_PATH}), 400
+
+    wb = openpyxl.load_workbook(PLANNER_PATH)
+    ws = wb[PLANNER_SHEET]
+
+    found = False
+    for row_num, row in enumerate(ws.iter_rows(min_row=2, max_col=12), start=2):
+        cell_date = row[0].value
+        if cell_date is None:
+            continue
+        if isinstance(cell_date, datetime):
+            ds = cell_date.strftime("%Y-%m-%d")
+        else:
+            ds = str(cell_date)[:10]
+        if ds == date_str:
+            ws.cell(row=row_num, column=col_idx + 1, value=value if value else None)
+            found = True
+            break
+
+    if not found:
+        wb.close()
+        return jsonify({"error": f"Fecha {date_str} no encontrada en el planner"}), 404
+
+    wb.save(PLANNER_PATH)
+    wb.close()
+    _logger.info("Planner updated: %s [%s] = %s", date_str, column, value)
+    return jsonify({"ok": True})

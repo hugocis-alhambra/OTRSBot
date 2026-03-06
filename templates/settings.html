@@ -10,6 +10,14 @@
     <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
     <script src="{{ url_for('static', filename='csrf.js') }}"></script>
     <style>
+        /* ── Planner Editor ── */
+        .planner-select{background:var(--bg-secondary,#161624);color:var(--text,#e0e0e0);border:1px solid var(--border,#333);border-radius:6px;padding:4px 6px;font-size:0.78rem;font-family:inherit;cursor:pointer;width:100%;max-width:160px;transition:border-color .2s,outline .2s;}
+        .planner-select:hover{border-color:var(--accent,#d4af37);}
+        .planner-select:focus{outline:2px solid var(--accent,#d4af37);outline-offset:1px;border-color:transparent;}
+        .planner-input{background:var(--bg-secondary,#161624);color:var(--text,#e0e0e0);border:1px solid var(--border,#333);border-radius:6px;padding:4px 6px;font-size:0.78rem;font-family:inherit;transition:border-color .2s,outline .2s;}
+        .planner-input:hover{border-color:var(--accent,#d4af37);}
+        .planner-input:focus{outline:2px solid var(--accent,#d4af37);outline-offset:1px;border-color:transparent;}
+
         /* ── Tribute Modal ── */
         .tribute-overlay{position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:900;opacity:0;pointer-events:none;transition:opacity .3s ease;}
         .tribute-overlay.visible{opacity:1;pointer-events:auto;}
@@ -347,6 +355,30 @@
                 <div id="schedTable"></div>
                 <!-- Name mapping -->
                 <div id="schedNameMap" style="margin-top:16px;"></div>
+            </div>
+        </div>
+
+        <!-- ── Planner 2026 (Editor) ── -->
+        <div class="section-card">
+            <div class="section-header" style="display:flex;align-items:center;justify-content:space-between;">
+                <div style="display:flex;align-items:center;gap:8px;">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/><path d="M8 14h.01"/><path d="M12 14h.01"/><path d="M16 14h.01"/><path d="M8 18h.01"/><path d="M12 18h.01"/><path d="M16 18h.01"/></svg>
+                    <h2>Planner 2026</h2>
+                </div>
+                <div style="display:flex;align-items:center;gap:8px;">
+                    <button class="btn btn-secondary" onclick="plannerPrevWeek()" style="padding:6px 10px;" title="Semana anterior">&#9664;</button>
+                    <span id="plannerWeekLabel" style="font-size:0.9rem;font-weight:600;min-width:120px;text-align:center;">&mdash;</span>
+                    <button class="btn btn-secondary" onclick="plannerNextWeek()" style="padding:6px 10px;" title="Semana siguiente">&#9654;</button>
+                    <button class="btn btn-secondary" onclick="plannerGoToday()" style="padding:6px 10px;font-size:0.78rem;">Hoy</button>
+                </div>
+            </div>
+            <div class="section-body" style="padding:0;overflow-x:auto;">
+                <div id="plannerStatus" style="padding:12px 16px;"></div>
+                <table id="plannerTable" style="width:100%;border-collapse:collapse;font-size:0.8rem;display:none;">
+                    <thead id="plannerThead"></thead>
+                    <tbody id="plannerTbody"></tbody>
+                </table>
+                <div id="plannerEmpty" class="empty-msg" style="display:none;">No hay datos para esta semana</div>
             </div>
         </div>
 
@@ -1456,6 +1488,163 @@
                 else if (document.getElementById('tributeModal').classList.contains('visible')) closeTributeModal();
             }
         });
+
+        /* ═══════════════════════════════════════════════════════════
+         *  PLANNER 2026 EDITOR
+         * ═══════════════════════════════════════════════════════════ */
+        var _plannerYear = new Date().getFullYear();
+        var _plannerWeek = (function() {
+            var d = new Date();
+            d.setHours(0,0,0,0);
+            d.setDate(d.getDate() + 3 - (d.getDay() + 6) % 7);
+            var w1 = new Date(d.getFullYear(), 0, 4);
+            return 1 + Math.round(((d - w1) / 86400000 - 3 + (w1.getDay() + 6) % 7) / 7);
+        })();
+        var _plannerResources = {};
+        var _plannerEditable = [];
+
+        var _dayLabelsEs = {Mon:'Lunes',Tue:'Martes',Wed:'Miércoles',Thu:'Jueves',Fri:'Viernes',Sat:'Sábado',Sun:'Domingo'};
+        var _colLabels = {
+            oncall_l1: '24x7 L1', oncall_l2: '24x7 L2', checklist: 'Checklist',
+            monitoring_am: 'Monit. AM', otrs: 'OTRS', monitoring_pm: 'Monit. PM', bubble: 'Bubble'
+        };
+        var _colOrder = ['oncall_l1','oncall_l2','checklist','monitoring_am','otrs','monitoring_pm','bubble'];
+
+        function plannerPrevWeek() { _plannerWeek--; if (_plannerWeek < 1) { _plannerWeek = 52; _plannerYear--; } loadPlanner(); }
+        function plannerNextWeek() { _plannerWeek++; if (_plannerWeek > 53) { _plannerWeek = 1; _plannerYear++; } loadPlanner(); }
+        function plannerGoToday() {
+            var d = new Date(); d.setHours(0,0,0,0);
+            _plannerYear = d.getFullYear();
+            d.setDate(d.getDate() + 3 - (d.getDay() + 6) % 7);
+            var w1 = new Date(d.getFullYear(), 0, 4);
+            _plannerWeek = 1 + Math.round(((d - w1) / 86400000 - 3 + (w1.getDay() + 6) % 7) / 7);
+            loadPlanner();
+        }
+
+        function loadPlanner() {
+            var label = document.getElementById('plannerWeekLabel');
+            var status = document.getElementById('plannerStatus');
+            var table = document.getElementById('plannerTable');
+            var empty = document.getElementById('plannerEmpty');
+            label.textContent = 'Semana ' + _plannerWeek + ' / ' + _plannerYear;
+            status.innerHTML = '<span style="color:var(--text-muted);font-size:0.82rem;">Cargando\u2026</span>';
+            table.style.display = 'none';
+            empty.style.display = 'none';
+
+            fetch('/api/planner?year=' + _plannerYear + '&week=' + _plannerWeek)
+            .then(function(r) { return r.json(); })
+            .then(function(data) {
+                if (data.error) {
+                    status.innerHTML = '<span class="status-badge status-error"><span class="status-dot"></span> ' + data.error + '</span>';
+                    return;
+                }
+                _plannerResources = data.resources || {};
+                _plannerEditable = data.editable || [];
+                var rows = data.rows || [];
+                if (!rows.length) {
+                    status.innerHTML = '';
+                    empty.style.display = '';
+                    return;
+                }
+                status.innerHTML = '';
+                renderPlannerTable(rows);
+                table.style.display = '';
+            })
+            .catch(function() {
+                status.innerHTML = '<span class="status-badge status-error"><span class="status-dot"></span> Error de conexi\u00f3n</span>';
+            });
+        }
+
+        function renderPlannerTable(rows) {
+            var today = new Date().toISOString().slice(0,10);
+            var thead = document.getElementById('plannerThead');
+            var tbody = document.getElementById('plannerTbody');
+
+            // Header
+            var hdr = '<tr style="background:var(--bg);"><th style="padding:8px 10px;text-align:left;border-bottom:2px solid var(--border);white-space:nowrap;">D\u00eda</th>';
+            _colOrder.forEach(function(c) {
+                hdr += '<th style="padding:8px 6px;border-bottom:2px solid var(--border);text-align:center;white-space:nowrap;">' + _colLabels[c] + '</th>';
+            });
+            hdr += '</tr>';
+            thead.innerHTML = hdr;
+
+            // Body
+            var html = '';
+            rows.forEach(function(r) {
+                var isToday = r.date === today;
+                var bg = isToday ? 'background:rgba(191,141,7,0.10);' : '';
+                var dowLabel = _dayLabelsEs[r.dow] || r.dow;
+                var dayNum = r.date.slice(8);
+                html += '<tr style="' + bg + '">';
+                html += '<td style="padding:6px 10px;border-bottom:1px solid var(--border-light);white-space:nowrap;font-weight:' + (isToday ? '700' : '500') + ';">';
+                html += dowLabel + ' ' + dayNum + (isToday ? ' \u2605' : '');
+                html += '</td>';
+                _colOrder.forEach(function(col) {
+                    var val = r[col] || '';
+                    var editable = _plannerEditable.indexOf(col) !== -1;
+                    html += '<td style="padding:4px 4px;border-bottom:1px solid var(--border-light);text-align:center;min-width:120px;">';
+                    if (editable) {
+                        var opts = _plannerResources[col] || [];
+                        if (opts.length) {
+                            html += '<select class="planner-select" data-date="' + r.date + '" data-col="' + col + '" onchange="plannerCellChange(this)">';
+                            html += '<option value="">\u2014</option>';
+                            opts.forEach(function(o) {
+                                var sel = (o === val) ? ' selected' : '';
+                                html += '<option value="' + escHtml(o) + '"' + sel + '>' + _shortNamePlanner(o) + '</option>';
+                            });
+                            if (val && opts.indexOf(val) === -1) {
+                                html += '<option value="' + escHtml(val) + '" selected>' + _shortNamePlanner(val) + '</option>';
+                            }
+                            html += '</select>';
+                        } else {
+                            html += '<input type="text" class="planner-input" value="' + escHtml(val) + '" data-date="' + r.date + '" data-col="' + col + '" onchange="plannerCellChange(this)" style="width:80px;text-align:center;">';
+                        }
+                    } else {
+                        html += '<span style="color:var(--text-muted);">' + escHtml(val) + '</span>';
+                    }
+                    html += '</td>';
+                });
+                html += '</tr>';
+            });
+            tbody.innerHTML = html;
+        }
+
+        function _shortNamePlanner(val) {
+            if (!val) return '\u2014';
+            var parts = val.split(' ');
+            if (parts.length >= 2) return parts[0] + ' ' + parts[parts.length - 1];
+            return val;
+        }
+
+        function plannerCellChange(el) {
+            var date = el.getAttribute('data-date');
+            var col = el.getAttribute('data-col');
+            var val = el.value;
+            el.style.opacity = '0.5';
+            fetch('/api/planner', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({date: date, column: col, value: val})
+            })
+            .then(function(r) { return r.json(); })
+            .then(function(data) {
+                el.style.opacity = '1';
+                if (data.error) {
+                    showToast(data.error, 'error');
+                    loadPlanner();
+                } else {
+                    el.style.outline = '2px solid #2ecc71';
+                    setTimeout(function() { el.style.outline = ''; }, 1200);
+                }
+            })
+            .catch(function() {
+                el.style.opacity = '1';
+                showToast('Error de conexi\u00f3n', 'error');
+            });
+        }
+
+        // Load planner on page load
+        loadPlanner();
     </script>
 </body>
 </html>
