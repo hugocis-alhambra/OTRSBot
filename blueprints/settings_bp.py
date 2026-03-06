@@ -1,12 +1,14 @@
+import logging
 import os
 import re as _re
 from datetime import datetime
+
+_logger = logging.getLogger(__name__)
 
 from flask import Blueprint, render_template, request, jsonify, send_file
 
 from schedule import auto_detect_names, HAS_OPENPYXL
 from tribute import generate_tribute
-from services.auth import require_login
 from services.settings_service import (
     _load_settings, _save_settings,
     get_analysts, get_analysts_n2, get_analysts_n3, get_analysts_n4,
@@ -106,13 +108,12 @@ def api_remove_analyst():
             path = generate_tribute(name, date_from, date_to)
             tribute_file = os.path.basename(path)
         except Exception:
-            pass
+            _logger.exception("Error generando tributo para %s", name)
 
     return jsonify({"analysts": analysts, "tribute": tribute_file})
 
 
 @settings_bp.route("/tributes/<path:filename>")
-@require_login
 def serve_tribute(filename):
     """Servir imágenes de tributos."""
     safe = os.path.basename(filename)
@@ -123,7 +124,6 @@ def serve_tribute(filename):
 
 
 @settings_bp.route("/api/tributes")
-@require_login
 def api_list_tributes():
     """Listar todos los tributos generados."""
     tributes_dir = "tributes"

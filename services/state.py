@@ -1,7 +1,11 @@
 import json
+import logging
 import os
+import tempfile
 import threading
 from datetime import datetime
+
+_logger = logging.getLogger(__name__)
 
 _BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -16,7 +20,10 @@ MONTH_NAMES = {
 
 SEVERITY_ORDER = {"critical": 0, "high": 1, "medium": 2, "low": 3, "other": 4}
 
-OTRS_TICKET_URL = "https://otrs.alhambra-eidos.es/otrs/index.pl?Action=AgentTicketZoom;TicketID="
+OTRS_TICKET_URL = os.environ.get(
+    "OTRS_TICKET_URL",
+    "https://otrs.alhambra-eidos.es/otrs/index.pl?Action=AgentTicketZoom;TicketID=",
+)
 
 DAY_NAMES = {
     0: "lunes", 1: "martes", 2: "miércoles", 3: "jueves",
@@ -43,10 +50,15 @@ def _save_daily_state():
         "daily_date": auto_assign_state["daily_date"],
     }
     try:
-        with open(DAILY_STATE_FILE, "w", encoding="utf-8") as f:
+        dir_name = os.path.dirname(DAILY_STATE_FILE)
+        fd, tmp_path = tempfile.mkstemp(suffix=".tmp", dir=dir_name)
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
             json.dump(data, f, ensure_ascii=False)
+        os.replace(tmp_path, DAILY_STATE_FILE)
     except Exception:
-        pass
+        _logger.exception("Error guardando daily_state.json")
+        if 'tmp_path' in locals() and os.path.exists(tmp_path):
+            os.unlink(tmp_path)
 
 
 def _load_daily_state():

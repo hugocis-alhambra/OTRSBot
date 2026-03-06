@@ -3,7 +3,6 @@ import logging
 from flask import Blueprint, request, jsonify
 
 from ticket_ops import resolve_ticket
-from services.auth import require_login
 from services.stellar_client import get_stellar
 from services.settings_service import _load_settings
 

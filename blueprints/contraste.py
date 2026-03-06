@@ -5,7 +5,6 @@ from flask import Blueprint, render_template, request, jsonify, Response
 
 from config import STELLAR_URL, STELLAR_API_KEY
 from ticket_ops import get_tickets_by_owner_date_range
-from services.auth import require_login
 from services.settings_service import get_all_analysts
 from services.stellar_client import get_stellar
 
@@ -13,7 +12,6 @@ contraste_bp = Blueprint("contraste", __name__)
 
 
 @contraste_bp.route("/contraste")
-@require_login
 def contraste_view():
     """Página de contraste: tickets OTRS vs estado Stellar."""
     all_analysts = get_all_analysts()
@@ -25,7 +23,6 @@ def contraste_view():
 
 
 @contraste_bp.route("/api/contraste/search", methods=["POST"])
-@require_login
 def api_contraste_search():
     """Busca tickets de un analista en un rango de fechas y contrasta con Stellar."""
     data = request.get_json(silent=True) or {}

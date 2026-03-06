@@ -1,8 +1,11 @@
 import json
+import logging
 import os
 import re
 import time
 from datetime import datetime
+
+_logger = logging.getLogger(__name__)
 
 from flask import Blueprint, render_template, request, jsonify, Response
 
@@ -109,7 +112,7 @@ def _parse_log_stats(lines):
             h, m = divmod(total_min, 60)
             stats["duracion"] = f"{h}h {m:02d}m" if h else f"{m}m"
         except Exception:
-            pass
+            _logger.debug("No se pudo calcular duración del log")
 
     stats["por_analista"] = dict(
         sorted(stats["por_analista"].items(), key=lambda x: x[1], reverse=True)
@@ -182,7 +185,7 @@ def historico_view():
                     lines = [l.rstrip() for l in f.readlines()]
                 selected_label = target.name
             except Exception:
-                pass
+                _logger.exception("Error leyendo log seleccionado")
 
     stats = _parse_log_stats(lines) if lines else {}
 
@@ -243,7 +246,7 @@ def api_historico_summary():
                     s["filename"] = f
                     all_stats.append(s)
                 except Exception:
-                    pass
+                    _logger.exception("Error parseando log %s", fpath)
 
     agg = {
         "sessions": len(all_stats),
@@ -792,7 +795,7 @@ def sse_historico_live():
                     log_stats = _parse_log_stats(log_lines)
                     yield f"event: update\ndata: {json.dumps({'active': True, 'lines': log_lines, 'stats': log_stats})}\n\n"
             except Exception:
-                pass
+                _logger.exception("Error leyendo log activo para SSE")
 
     return Response(generate(), mimetype="text/event-stream",
                     headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})

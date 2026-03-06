@@ -1,9 +1,12 @@
 import atexit
+import logging
 import os
 import random
 import threading
 import time
 from datetime import datetime
+
+_logger = logging.getLogger(__name__)
 
 from ticket_ops import get_new_tickets, assign_tickets
 from config import OTRS_API
@@ -31,7 +34,7 @@ from services.notifications import (
 
 # ── Logging ──────────────────────────────────────────────────────────────
 
-def auto_assign_log(msg):
+def auto_assign_log(msg: str) -> None:
     ts = datetime.now().strftime("%H:%M:%S")
     entry = f"[{ts}] {msg}"
     with auto_assign_lock:
@@ -43,10 +46,10 @@ def auto_assign_log(msg):
             with open(fpath, "a", encoding="utf-8") as f:
                 f.write(entry + "\n")
         except Exception:
-            pass
+            _logger.exception("Error escribiendo log de sesión")
 
 
-def _open_session_log():
+def _open_session_log() -> None:
     now = datetime.now()
     auto_assign_state["session_start"] = now
     auto_assign_state["_session_gen"] = auto_assign_state.get("_session_gen", 0) + 1
@@ -87,7 +90,7 @@ def _open_session_log():
         auto_assign_state["session_log_file"] = filepath
 
 
-def _close_session_log(gen=None):
+def _close_session_log(gen: int | None = None) -> str | None:
     with auto_assign_lock:
         if gen is not None and auto_assign_state.get("_session_gen", 0) != gen:
             return None
@@ -105,7 +108,7 @@ def _close_session_log(gen=None):
         with open(filepath, "w", encoding="utf-8") as f:
             f.writelines(lines)
     except Exception:
-        pass
+        _logger.exception("Error cerrando log de sesión")
     with auto_assign_lock:
         first_start = auto_assign_state.pop("_day_first_start", None)
     start_str = first_start or (session_start.strftime("%H%M") if session_start else "0000")
@@ -118,14 +121,16 @@ def _close_session_log(gen=None):
                 os.remove(new_path)
             os.rename(filepath, new_path)
         except Exception:
+            _logger.exception("Error renombrando log de sesión")
             new_path = filepath
     return new_path
 
 
 # ── Selección de analista ────────────────────────────────────────────────
 
-def _pick_best_analyst(analysts, real_load, daily_assigned, max_cap, daily_cap,
-                       severity=None, busy_analysts=None):
+def _pick_best_analyst(analysts: list[str], real_load: dict[str, int], daily_assigned: dict[str, int],
+                       max_cap: int, daily_cap: int,
+                       severity: str | None = None, busy_analysts: dict[str, str] | None = None) -> str:
     busy_analysts = busy_analysts or {}
     available = list(analysts)
 
@@ -223,7 +228,7 @@ def _log_daily_summary():
                 for h in sorted(log_stats["por_hora"].keys()):
                     auto_assign_log(f"  {h}:00 - {int(h)+1:02d}:00 → {log_stats['por_hora'][h]} tickets")
         except Exception:
-            pass
+            _logger.exception("Error parseando stats para resumen diario")
 
     auto_assign_log("════════════════════════════════════════")
 
@@ -245,13 +250,13 @@ def auto_assign_worker():
             try:
                 _log_daily_summary()
             except Exception:
-                pass
+                _logger.exception("Error generando resumen diario")
             try:
                 _stop_analysts = get_available_analysts() or get_analysts()
                 if _stop_analysts:
                     monitor_bot_stopped(_stop_analysts)
             except Exception:
-                pass
+                _logger.exception("Error notificando parada del bot")
             with auto_assign_lock:
                 auto_assign_state["enabled"] = False
                 _gen = auto_assign_state.get("_session_gen", 0)
@@ -304,7 +309,7 @@ def auto_assign_worker():
                             _new_am = _today_sched.get("alert_pm")
                             monitor_shift_change(_old_am, _new_am, _pulse_analysts)
         except Exception:
-            pass
+            _logger.exception("Error en pulso horario / cambio de turno")
 
         try:
             tickets, total = get_new_tickets(page=1, per_page=500)

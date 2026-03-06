@@ -1,7 +1,10 @@
+import logging
 import smtplib
 from datetime import datetime
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
+
+_logger = logging.getLogger(__name__)
 
 import requests as http_requests
 
@@ -168,7 +171,7 @@ def monitor_bot_started(analysts, busy_analysts):
     try:
         monitor_setup_info()
     except Exception:
-        pass
+        _logger.exception("Error enviando setup info al monitor")
 
 
 def monitor_bot_stopped(analysts):

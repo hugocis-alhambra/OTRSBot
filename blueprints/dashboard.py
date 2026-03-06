@@ -1,8 +1,11 @@
 import json
+import logging
 import math
 import os
 import time
 from datetime import datetime
+
+_logger = logging.getLogger(__name__)
 
 import requests as _req
 from flask import Blueprint, render_template, request, jsonify, Response
@@ -12,7 +15,6 @@ from ticket_ops import (
     get_new_tickets, assign_tickets, get_all_states,
     get_analyst_pending_tickets, get_analyst_resolved_today,
 )
-from services.auth import require_login
 from services.settings_service import (
     get_analysts, get_analysts_n2, get_analysts_n3, get_analysts_n4,
     get_all_analysts, get_config, get_available_analysts,
@@ -180,12 +182,12 @@ def analysts_view():
 # ── API routes ───────────────────────────────────────────────────────────────
 
 @dashboard_bp.route("/api/header-status")
-@require_login
 def api_header_status():
     """Devuelve el estado resumido para el header."""
     try:
         _, total = get_new_tickets(page=1, per_page=1)
     except Exception:
+        _logger.warning("Error obteniendo total de tickets para header")
         total = 0
     with auto_assign_lock:
         auto = auto_assign_state["enabled"]
@@ -215,7 +217,7 @@ def api_auto_assign():
             _busy = get_busy_analysts(_analysts) if _analysts else {}
             monitor_bot_started(_analysts, _busy)
         except Exception:
-            pass
+            _logger.exception("Error notificando inicio del bot")
     elif not enabled and was_enabled:
         auto_assign_log("Auto-asignación DESACTIVADA")
         try:
@@ -223,7 +225,7 @@ def api_auto_assign():
             if _analysts:
                 monitor_bot_stopped(_analysts)
         except Exception:
-            pass
+            _logger.exception("Error notificando parada del bot")
         _close_session_log(gen=_close_gen)
 
     return jsonify({"enabled": enabled, "stopped_msg": auto_assign_state.get("stopped_msg")})

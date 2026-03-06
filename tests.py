@@ -1217,5 +1217,238 @@ class TestReadLogSafe(unittest.TestCase):
         self.assertIsNone(result)
 
 
+# ═══════════════════════════════════════════════════════════════════════════
+# 27. Integration: Settings API endpoints
+# ═══════════════════════════════════════════════════════════════════════════
+class TestSettingsAPI(unittest.TestCase):
+
+    @classmethod
+    def setUpClass(cls):
+        from app import app
+        app.config["TESTING"] = True
+        app.config["WTF_CSRF_ENABLED"] = False
+        cls.client = app.test_client()
+        cls.client.post("/login", data={
+            "username": os.environ["AUTH_USER"],
+            "password": os.environ["AUTH_PASSWORD"],
+        })
+
+    def test_get_settings_page(self):
+        resp = self.client.get("/settings")
+        self.assertEqual(resp.status_code, 200)
+        self.assertIn(b"settings", resp.data.lower())
+
+    @patch("blueprints.settings_bp._save_settings")
+    @patch("blueprints.settings_bp._load_settings", return_value={
+        "analysts": ["a@x.com"], "config": {}
+    })
+    def test_save_config(self, mock_load, mock_save):
+        resp = self.client.post("/api/settings/config",
+                                json={"stale_hours": 6, "max_load_cap": 20},
+                                content_type="application/json")
+        self.assertEqual(resp.status_code, 200)
+        data = resp.get_json()
+        self.assertIn("config", data)
+        self.assertEqual(data["config"]["stale_hours"], 6)
+
+    @patch("blueprints.settings_bp._save_settings")
+    @patch("blueprints.settings_bp._load_settings", return_value={
+        "analysts": ["a@x.com"], "config": {}
+    })
+    def test_save_analysts(self, mock_load, mock_save):
+        resp = self.client.post("/api/settings/analysts",
+                                json={"email": "new@x.com", "tier": "n1"},
+                                content_type="application/json")
+        self.assertEqual(resp.status_code, 200)
+
+
+# ═══════════════════════════════════════════════════════════════════════════
+# 28. Integration: Workspace page
+# ═══════════════════════════════════════════════════════════════════════════
+class TestWorkspaceRoutes(unittest.TestCase):
+
+    @classmethod
+    def setUpClass(cls):
+        from app import app
+        app.config["TESTING"] = True
+        app.config["WTF_CSRF_ENABLED"] = False
+        cls.client = app.test_client()
+        cls.client.post("/login", data={
+            "username": os.environ["AUTH_USER"],
+            "password": os.environ["AUTH_PASSWORD"],
+        })
+
+    def test_workspace_page_no_analyst(self):
+        resp = self.client.get("/workspace")
+        self.assertEqual(resp.status_code, 200)
+
+    @patch("blueprints.workspace.get_owner_tickets", return_value=[])
+    def test_workspace_with_analyst(self, _):
+        resp = self.client.get("/workspace?analyst=a@x.com")
+        self.assertEqual(resp.status_code, 200)
+
+    def test_contraste_page(self):
+        resp = self.client.get("/contraste")
+        self.assertEqual(resp.status_code, 200)
+
+
+# ═══════════════════════════════════════════════════════════════════════════
+# 29. State persistence: _save_daily_state / _load_daily_state
+# ═══════════════════════════════════════════════════════════════════════════
+class TestDailyStatePersistence(unittest.TestCase):
+
+    def test_save_and_load_state(self):
+        from services.state import (
+            auto_assign_state, _save_daily_state, _load_daily_state,
+            DAILY_STATE_FILE,
+        )
+        original_file = DAILY_STATE_FILE
+
+        with tempfile.NamedTemporaryFile(mode="w", suffix=".json",
+                                         delete=False, encoding="utf-8") as tmp:
+            tmp_path = tmp.name
+        try:
+            import services.state as st
+            st.DAILY_STATE_FILE = tmp_path
+
+            today = datetime.now().strftime("%Y-%m-%d")
+            auto_assign_state["daily_assigned"] = {"a@x.com": 5}
+            auto_assign_state["daily_assigned_ids"] = {"a@x.com": [100, 200]}
+            auto_assign_state["daily_date"] = today
+            _save_daily_state()
+
+            # Clear and reload
+            auto_assign_state["daily_assigned"] = {}
+            auto_assign_state["daily_assigned_ids"] = {}
+            _load_daily_state()
+
+            self.assertEqual(auto_assign_state["daily_assigned"]["a@x.com"], 5)
+            self.assertEqual(auto_assign_state["daily_assigned_ids"]["a@x.com"], [100, 200])
+        finally:
+            st.DAILY_STATE_FILE = original_file
+            if os.path.exists(tmp_path):
+                os.unlink(tmp_path)
+
+    def test_load_stale_state_ignores(self):
+        """State from yesterday should not be loaded."""
+        from services.state import (
+            auto_assign_state, _load_daily_state, DAILY_STATE_FILE,
+        )
+
+        with tempfile.NamedTemporaryFile(mode="w", suffix=".json",
+                                         delete=False, encoding="utf-8") as tmp:
+            tmp_path = tmp.name
+            json.dump({
+                "daily_assigned": {"a@x.com": 10},
+                "daily_assigned_ids": {"a@x.com": [1]},
+                "daily_date": "2020-01-01",
+            }, tmp)
+        try:
+            import services.state as st
+            st.DAILY_STATE_FILE = tmp_path
+            auto_assign_state["daily_assigned"] = {}
+            _load_daily_state()
+            self.assertEqual(auto_assign_state["daily_assigned"], {})
+        finally:
+            st.DAILY_STATE_FILE = DAILY_STATE_FILE
+            os.unlink(tmp_path)
+
+
+# ═══════════════════════════════════════════════════════════════════════════
+# 30. auto_assign_log — logging to memory and file
+# ═══════════════════════════════════════════════════════════════════════════
+class TestAutoAssignLog(unittest.TestCase):
+
+    def test_log_adds_to_state(self):
+        from services.auto_assign import auto_assign_log
+        from services.state import auto_assign_state, auto_assign_lock
+
+        with auto_assign_lock:
+            auto_assign_state["log"] = []
+
+        auto_assign_log("test message")
+
+        with auto_assign_lock:
+            logs = list(auto_assign_state["log"])
+
+        self.assertEqual(len(logs), 1)
+        self.assertIn("test message", logs[0])
+
+    def test_log_truncates_at_100(self):
+        from services.auto_assign import auto_assign_log
+        from services.state import auto_assign_state, auto_assign_lock
+
+        with auto_assign_lock:
+            auto_assign_state["log"] = []
+            auto_assign_state["session_log_file"] = None
+
+        for i in range(105):
+            auto_assign_log(f"msg {i}")
+
+        with auto_assign_lock:
+            length = len(auto_assign_state["log"])
+
+        self.assertEqual(length, 100)
+
+    def test_log_writes_to_file(self):
+        from services.auto_assign import auto_assign_log
+        from services.state import auto_assign_state, auto_assign_lock
+
+        with tempfile.NamedTemporaryFile(mode="w", suffix=".log",
+                                         delete=False, encoding="utf-8") as tmp:
+            tmp_path = tmp.name
+
+        try:
+            with auto_assign_lock:
+                auto_assign_state["session_log_file"] = tmp_path
+
+            auto_assign_log("file test message")
+
+            with open(tmp_path, "r", encoding="utf-8") as f:
+                content = f.read()
+            self.assertIn("file test message", content)
+        finally:
+            with auto_assign_lock:
+                auto_assign_state["session_log_file"] = None
+            os.unlink(tmp_path)
+
+
+# ═══════════════════════════════════════════════════════════════════════════
+# 31. Reminders persistence
+# ═══════════════════════════════════════════════════════════════════════════
+class TestRemindersPersistence(unittest.TestCase):
+
+    def test_save_and_load(self):
+        from services.reminders import _save_reminders, _load_reminders, REMINDERS_FILE
+
+        with tempfile.NamedTemporaryFile(mode="w", suffix=".json",
+                                         delete=False, encoding="utf-8") as tmp:
+            tmp_path = tmp.name
+
+        try:
+            import services.reminders as rem
+            original = rem.REMINDERS_FILE
+            rem.REMINDERS_FILE = tmp_path
+
+            data = {"12345": {"analyst": "a@x.com", "created": "2026-03-04T08:00:00"}}
+            _save_reminders(data)
+            loaded = _load_reminders()
+            self.assertEqual(loaded["12345"]["analyst"], "a@x.com")
+        finally:
+            rem.REMINDERS_FILE = original
+            os.unlink(tmp_path)
+
+    def test_load_missing_file(self):
+        from services.reminders import _load_reminders
+        import services.reminders as rem
+        original = rem.REMINDERS_FILE
+        try:
+            rem.REMINDERS_FILE = "/nonexistent/path/reminders.json"
+            result = _load_reminders()
+            self.assertEqual(result, {})
+        finally:
+            rem.REMINDERS_FILE = original
+
+
 if __name__ == "__main__":
     unittest.main()

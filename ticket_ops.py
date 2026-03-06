@@ -6,8 +6,11 @@ Las responsabilidades de bajo nivel se delegan a módulos especializados:
   - services.otrs_client   → HTTP helpers, search/get
   - services.ticket_format → _normalize_ticket, _customer_display_name
 """
+import logging
 import re as _re
 from datetime import datetime
+
+_logger = logging.getLogger(__name__)
 
 # ── Componentes reutilizados (re‑export para compatibilidad) ─────────────
 from services.cache import (                                   # noqa: F401
@@ -26,7 +29,7 @@ from services.ticket_format import (                           # noqa: F401
 
 # ─── Funciones públicas ─────────────────────────────────────────────────────
 
-def get_new_tickets(page=1, per_page=150):
+def get_new_tickets(page: int = 1, per_page: int = 150) -> tuple[list[dict], int]:
     """
     Devuelve tickets en estado 'new' de la cola 'Incidentes-SOC' con paginación.
     Retorna (tickets, total_count).  Resultado cacheado durante CACHE_TTL_NEW s.
@@ -58,7 +61,7 @@ def get_new_tickets(page=1, per_page=150):
     return all_tickets[offset:offset + per_page], total
 
 
-def assign_tickets(ticket_ids, analyst_login, new_state="pending reminder"):
+def assign_tickets(ticket_ids: list[str], analyst_login: str, new_state: str = "pending reminder") -> tuple[bool, str, list[str]]:
     """
     Asigna una lista de tickets a un analista N1 y cambia su estado via API.
     Requiere que la operación TicketUpdate esté configurada en el
@@ -170,7 +173,7 @@ def get_analyst_pending_tickets(analysts):
                     key=lambda t: t["create_time"] or datetime.min, reverse=True
                 )
     except Exception:
-        pass
+        _logger.exception("Error obteniendo tickets pendientes")
 
     _cache.set(cache_key, result, CACHE_TTL_PENDING)
     return result
@@ -250,7 +253,7 @@ def get_analyst_resolved_today(analysts):
                 result[owner]["tickets"].append(nt)
                 result[owner][label] += 1
         except Exception:
-            pass
+            _logger.exception("Error procesando ticket resuelto")
 
     _cache.set(cache_key, result, CACHE_TTL_RESOLVED)
     return result
@@ -258,7 +261,7 @@ def get_analyst_resolved_today(analysts):
 
 # ─── Workspace: tickets de un analista con artículos ─────────────────────────
 
-def get_owner_tickets(owner_email):
+def get_owner_tickets(owner_email: str) -> list[dict]:
     """
     Devuelve todos los tickets en 'pending reminder' asignados a un analista,
     incluyendo artículos completos (para leer cuerpo del email).
@@ -302,7 +305,8 @@ def get_owner_tickets(owner_email):
     return tickets
 
 
-def add_note_to_ticket(ticket_id, subject, body, article_type="note-internal", time_unit=0, from_addr=""):
+def add_note_to_ticket(ticket_id: str, subject: str, body: str, article_type: str = "note-internal",
+                       time_unit: int = 0, from_addr: str = "") -> dict:
     """
     Añade una nota interna a un ticket via la API BDNOTIF (UpdateTicket).
     body puede ser HTML directo (si empieza con '<') o texto plano (se envuelve).
@@ -334,7 +338,7 @@ def add_note_to_ticket(ticket_id, subject, body, article_type="note-internal", t
     return result
 
 
-def resolve_ticket(ticket_id, state="descartado/no aplica", queue="Junk"):
+def resolve_ticket(ticket_id: str, state: str = "descartado/no aplica", queue: str = "Junk") -> dict:
     """
     Cambia el estado y la cola de un ticket (para descartarlo).
     """
@@ -350,7 +354,7 @@ def resolve_ticket(ticket_id, state="descartado/no aplica", queue="Junk"):
     return result
 
 
-def get_tickets_by_owner_date_range(owner_email, date_from, date_to):
+def get_tickets_by_owner_date_range(owner_email: str, date_from: str, date_to: str) -> list[dict]:
     """
     Busca tickets cerrados/descartados de un analista en un rango de fechas.
     Retorna lista de tickets normalizados con artículos incluidos.
@@ -401,6 +405,6 @@ def get_tickets_by_owner_date_range(owner_email, date_from, date_to):
                 nt["stellar_case_id"] = stellar_case_id
                 all_tickets.append(nt)
         except Exception:
-            pass
+            _logger.exception("Error procesando ticket del workspace")
     all_tickets.sort(key=lambda t: t.get("create_time") or datetime.min, reverse=True)
     return all_tickets

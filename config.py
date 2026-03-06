@@ -25,14 +25,6 @@ OTRS_API_WRITE = {
     "password": _require_env("OTRS_API_WRITE_PASSWORD"),
 }
 
-# Analistas N1 disponibles para asignación
-N1_ANALYSTS = [
-    "luis.albarran@oneseq.es",
-    "luis.ramos@oneseq.es",
-    "juanramon.gonzalez@oneseq.es",
-    "hugo.cisneros@oneseq.es",
-]
-
 # Puerto del servidor web
 WEB_PORT = int(os.environ.get("WEB_PORT", 5050))
 FLASK_DEBUG = os.environ.get("FLASK_DEBUG", "false").lower() in ("true", "1", "yes")

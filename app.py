@@ -1,7 +1,16 @@
-﻿from flask import Flask, request, jsonify, redirect, url_for
+﻿import logging
+
+from flask import Flask, request, jsonify, redirect, url_for
 from flask_wtf.csrf import CSRFProtect, generate_csrf
 
 from config import WEB_PORT, FLASK_DEBUG, SECRET_KEY
+
+# ── Logging centralizado ──
+logging.basicConfig(
+    level=logging.DEBUG if FLASK_DEBUG else logging.INFO,
+    format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
+    datefmt="%Y-%m-%d %H:%M:%S",
+)
 
 # ── Flask app ──
 app = Flask(__name__)

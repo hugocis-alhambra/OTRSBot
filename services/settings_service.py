@@ -1,9 +1,8 @@
 import json
 import os
+import tempfile
 import threading
 from datetime import datetime
-
-from config import N1_ANALYSTS
 
 CONFIG_FILE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "settings.json")
 _settings_lock = threading.Lock()
@@ -21,22 +20,30 @@ CONFIG_DEFAULTS = {
 }
 
 
-def _load_settings():
+def _load_settings() -> dict:
     with _settings_lock:
         if os.path.exists(CONFIG_FILE):
             with open(CONFIG_FILE, "r", encoding="utf-8") as f:
                 return json.load(f)
-        return {"analysts": list(N1_ANALYSTS)}
+        return {"analysts": []}
 
 
-def _save_settings(data):
+def _save_settings(data: dict) -> None:
     with _settings_lock:
-        with open(CONFIG_FILE, "w", encoding="utf-8") as f:
-            json.dump(data, f, indent=2, ensure_ascii=False)
+        dir_name = os.path.dirname(CONFIG_FILE)
+        fd, tmp_path = tempfile.mkstemp(suffix=".tmp", dir=dir_name)
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                json.dump(data, f, indent=2, ensure_ascii=False)
+            os.replace(tmp_path, CONFIG_FILE)
+        except BaseException:
+            if os.path.exists(tmp_path):
+                os.unlink(tmp_path)
+            raise
 
 
-def get_analysts():
-    return _load_settings().get("analysts", list(N1_ANALYSTS))
+def get_analysts() -> list[str]:
+    return _load_settings().get("analysts", [])
 
 
 def get_analysts_n2():
@@ -54,14 +61,14 @@ def get_analysts_n4():
 def get_all_analysts():
     s = _load_settings()
     return (
-        s.get("analysts", list(N1_ANALYSTS))
+        s.get("analysts", [])
         + s.get("analysts_n2", [])
         + s.get("analysts_n3", [])
         + s.get("analysts_n4", [])
     )
 
 
-def get_config():
+def get_config() -> dict:
     settings = _load_settings()
     saved = settings.get("config", {})
     return {**CONFIG_DEFAULTS, **saved}
@@ -86,7 +93,7 @@ def get_schedule_settings():
     return _load_settings().get("schedule", {})
 
 
-def get_available_analysts(date_str=None):
+def get_available_analysts(date_str: str | None = None) -> list[str]:
     if date_str is None:
         date_str = datetime.now().strftime("%Y-%m-%d")
     analysts = get_analysts()

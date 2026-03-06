@@ -7,7 +7,6 @@ from flask import Blueprint, render_template, request, jsonify, current_app
 
 from config import VT_API_KEY, STELLAR_URL, STELLAR_API_KEY
 from ticket_ops import get_owner_tickets, add_note_to_ticket, resolve_ticket
-from services.auth import require_login
 from services.settings_service import get_all_analysts, _load_settings
 from services.reminders import (
     _load_reminders, _save_reminders, _next_business_dt,
@@ -167,7 +166,6 @@ def api_virustotal_check(ip):
 # ── Reminders API ────────────────────────────────────────────────────────────
 
 @workspace_bp.route("/api/workspace/ticket/<int:ticket_id>/reminder", methods=["POST"])
-@require_login
 def api_set_reminder(ticket_id):
     """Activa un auto-recordatorio de 24h laborables para un ticket."""
     data = request.get_json(silent=True) or {}
@@ -189,7 +187,6 @@ def api_set_reminder(ticket_id):
 
 
 @workspace_bp.route("/api/workspace/ticket/<int:ticket_id>/reminder", methods=["DELETE"])
-@require_login
 def api_delete_reminder(ticket_id):
     """Desactiva un auto-recordatorio."""
     reminders = _load_reminders()
@@ -199,7 +196,6 @@ def api_delete_reminder(ticket_id):
 
 
 @workspace_bp.route("/api/workspace/reminders")
-@require_login
 def api_list_reminders():
     """Lista todos los recordatorios activos."""
     reminders = _load_reminders()
