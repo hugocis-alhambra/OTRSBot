@@ -107,19 +107,26 @@ def api_add_note(ticket_id):
 @workspace_bp.route("/api/workspace/ticket/<int:ticket_id>/resolve", methods=["POST"])
 def api_resolve_ticket(ticket_id):
     """Descarta un ticket: añade nota + cambia estado."""
+    import time
     data = request.get_json(silent=True) or {}
     note_body = data.get("note", "").strip()
     subject = data.get("subject", "Triaje BOT-OTRS (semiautomático)").strip()
     from_addr = _resolve_from_addr(data.get("from", "").strip())
+    timings = {}
     try:
         if note_body:
+            t0 = time.time()
             add_note_to_ticket(ticket_id, subject, note_body, from_addr=from_addr)
+            timings["note_ms"] = int((time.time() - t0) * 1000)
+        t0 = time.time()
         result = resolve_ticket(ticket_id)
+        timings["resolve_ms"] = int((time.time() - t0) * 1000)
+        timings["total_ms"] = sum(timings.values())
         if result.get("TicketID"):
-            return jsonify({"ok": True})
-        return jsonify({"error": result.get("Error", {}).get("ErrorMessage", "Error desconocido")}), 500
+            return jsonify({"ok": True, "timings": timings})
+        return jsonify({"error": result.get("Error", {}).get("ErrorMessage", "Error desconocido"), "timings": timings}), 500
     except Exception as e:
-        return jsonify({"error": str(e)}), 500
+        return jsonify({"error": str(e), "timings": timings}), 500
 
 
 @workspace_bp.route("/api/workspace/virustotal/<path:ip>")

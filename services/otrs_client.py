@@ -1,7 +1,12 @@
+import logging
 import os
+import time
 import requests
 import urllib3
+from requests.adapters import HTTPAdapter
 from config import OTRS_API, OTRS_API_WRITE
+
+_logger = logging.getLogger(__name__)
 
 # Lectura: webservice "oneseq" (TicketSearch, TicketGet)
 BASE_URL = OTRS_API["base_url"]
@@ -19,10 +24,15 @@ if _ssl_verify.lower() in ("false", "0", "no", ""):
     urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 
 # Sesiones reutilizables (connection pooling / keep-alive)
+_adapter = HTTPAdapter(pool_connections=2, pool_maxsize=10)
 _session_read = requests.Session()
 _session_read.verify = _ssl_verify
+_session_read.mount("https://", _adapter)
+_session_read.mount("http://", _adapter)
 _session_write = requests.Session()
 _session_write.verify = _ssl_verify
+_session_write.mount("https://", _adapter)
+_session_write.mount("http://", _adapter)
 
 
 def _api_get(endpoint, params=None):
@@ -30,18 +40,26 @@ def _api_get(endpoint, params=None):
     p = {**AUTH}
     if params:
         p.update(params)
+    t0 = time.time()
     r = _session_read.get(f"{BASE_URL}/{endpoint}", params=p, timeout=15)
+    elapsed = int((time.time() - t0) * 1000)
+    if elapsed > 3000:
+        _logger.warning("OTRS GET %s tardó %d ms", endpoint.split("/")[0], elapsed)
     r.raise_for_status()
     return r.json()
 
 
 def _api_patch(data):
     """PATCH /UpdateTicket en el webservice BDNOTIF."""
+    t0 = time.time()
     r = _session_write.patch(
         f"{BASE_URL_W}/UpdateTicket",
         json={**AUTH_W, **data},
         timeout=15,
     )
+    elapsed = int((time.time() - t0) * 1000)
+    if elapsed > 3000:
+        _logger.warning("OTRS PATCH UpdateTicket tardó %d ms", elapsed)
     r.raise_for_status()
     return r.json()
 

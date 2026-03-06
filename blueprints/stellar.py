@@ -73,27 +73,40 @@ def api_stellar_resolve_combined():
         return jsonify({"error": "ticket_id requerido"}), 400
 
     errors = []
+    timings = {}
 
     from concurrent.futures import ThreadPoolExecutor, as_completed
+    import time as _time
 
     def _stellar_close():
+        t0 = _time.time()
         stellar = get_stellar()
         if not stellar:
-            return
+            return {"stellar_ms": 0}
         updates = {"status": "Resolved", "resolution": resolution}
         if assignee:
             updates["assignee"] = assignee
+
+        t1 = _time.time()
         stellar.update_case(case_id, updates)
-        try:
-            stellar.assign_case_alerts(case_id, status="Closed")
-        except Exception as exc:
-            _logger.warning("assign_case_alerts on resolve failed: %s", exc)
+        update_ms = int((_time.time() - t1) * 1000)
+
+        comment_ms = 0
         if comment:
+            t3 = _time.time()
             stellar.add_comment(case_id, comment)
+            comment_ms = int((_time.time() - t3) * 1000)
+
+        total = int((_time.time() - t0) * 1000)
+        return {"stellar_ms": total, "stellar_update_ms": update_ms,
+                "stellar_comment_ms": comment_ms}
 
     def _otrs_resolve():
+        t0 = _time.time()
         resolve_ticket(ticket_id)
+        return {"otrs_ms": int((_time.time() - t0) * 1000)}
 
+    t_total = _time.time()
     with ThreadPoolExecutor(max_workers=2) as pool:
         futures = {}
         if case_id:
@@ -103,13 +116,16 @@ def api_stellar_resolve_combined():
         for future in as_completed(futures):
             label = futures[future]
             try:
-                future.result()
+                result_timings = future.result()
+                timings.update(result_timings)
             except Exception as e:
                 errors.append(f"{label}: {e}")
 
+    timings["total_ms"] = int((_time.time() - t_total) * 1000)
+
     if errors:
-        return jsonify({"ok": False, "errors": errors}), 500
-    return jsonify({"ok": True})
+        return jsonify({"ok": False, "errors": errors, "timings": timings}), 500
+    return jsonify({"ok": True, "timings": timings})
 
 
 @stellar_bp.route("/api/workspace/stellar/users")

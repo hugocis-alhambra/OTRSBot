@@ -1901,8 +1901,26 @@
             .then(data => {
                 resetBtn();
                 if (data.ok) {
+                    const t = data.timings || {};
+                    let timingTxt = '';
+                    if (t.total_ms != null) {
+                        const parts = [];
+                        if (t.note_ms != null) parts.push('Nota: ' + t.note_ms + 'ms');
+                        if (t.resolve_ms != null) parts.push('OTRS: ' + t.resolve_ms + 'ms');
+                        if (t.otrs_ms != null) parts.push('OTRS: ' + t.otrs_ms + 'ms');
+                        if (t.stellar_ms != null) {
+                            let detail = 'Stellar: ' + t.stellar_ms + 'ms';
+                            const sub = [];
+                            if (t.stellar_update_ms != null) sub.push('update ' + t.stellar_update_ms);
+                            if (t.stellar_alerts_ms != null) sub.push('alerts ' + t.stellar_alerts_ms);
+                            if (t.stellar_comment_ms != null && t.stellar_comment_ms > 0) sub.push('comment ' + t.stellar_comment_ms);
+                            if (sub.length) detail += ' [' + sub.join(', ') + ']';
+                            parts.push(detail);
+                        }
+                        timingTxt = ' (' + parts.join(' · ') + ' · Total: ' + t.total_ms + 'ms)';
+                    }
                     const msg = closeStellar ? 'Ticket OTRS + caso Stellar resueltos' : 'Ticket resuelto correctamente';
-                    showToast(msg, 'ok');
+                    showToast(msg + timingTxt, 'ok', 5000);
                     const resolvedId = currentResolveTicketId;
                     closeResolveModal();
                     // Remove ticket card from view and open next
@@ -2013,11 +2031,11 @@
         return safe;
     }
 
-    function showToast(msg, type) {
+    function showToast(msg, type, duration) {
         const t = document.getElementById('wsToast');
         t.textContent = msg;
         t.className = 'ws-toast ws-toast-' + type + ' show';
-        setTimeout(() => t.classList.remove('show'), 3500);
+        setTimeout(() => t.classList.remove('show'), duration || 3500);
     }
 
     // Close modal on Escape

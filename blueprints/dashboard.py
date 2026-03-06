@@ -250,10 +250,12 @@ def api_health_check():
         r = _req.get(f"{OTRS_API['base_url']}/TicketSearch/_",
                      params=params, timeout=10)
         ms = int((time.time() - t0) * 1000)
-        health["checks"]["otrs_read"] = {
-            "ok": r.status_code == 200, "ms": ms,
-            "url": OTRS_API["base_url"].split("/nph-genericinterface")[0],
-        }
+        otrs_ok = r.status_code == 200
+        check = {"ok": otrs_ok, "ms": ms,
+                 "url": OTRS_API["base_url"].split("/nph-genericinterface")[0]}
+        if not otrs_ok:
+            check["error"] = f"HTTP {r.status_code}"
+        health["checks"]["otrs_read"] = check
     except Exception as e:
         health["checks"]["otrs_read"] = {"ok": False, "error": str(e)[:100]}
         health["ok"] = False
@@ -326,8 +328,14 @@ def api_health_check():
         "worker_alive": _worker.is_alive(),
     }
 
-    if not health["checks"].get("otrs_read", {}).get("ok"):
+    otrs_read = health["checks"].get("otrs_read", {})
+    if not otrs_read.get("ok"):
         health["ok"] = False
+    # Propagate OTRS read details to top level for frontend
+    if "ms" in otrs_read:
+        health["ms"] = otrs_read["ms"]
+    if "error" in otrs_read:
+        health["error"] = otrs_read["error"]
 
     return jsonify(health)
 
