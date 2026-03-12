@@ -35,7 +35,12 @@ def _save_settings(data: dict) -> None:
         try:
             with os.fdopen(fd, "w", encoding="utf-8") as f:
                 json.dump(data, f, indent=2, ensure_ascii=False)
-            os.replace(tmp_path, CONFIG_FILE)
+            try:
+                os.replace(tmp_path, CONFIG_FILE)
+            except OSError:
+                import shutil
+                shutil.copyfile(tmp_path, CONFIG_FILE)
+                os.unlink(tmp_path)
         except BaseException:
             if os.path.exists(tmp_path):
                 os.unlink(tmp_path)

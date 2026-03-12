@@ -1131,7 +1131,7 @@
     }
 
     function fetchStellarLiveStatus(caseId, ticketId) {
-        fetch('/api/workspace/stellar/case/' + caseId)
+        fetch('/api/workspace/stellar/case/' + caseId + '?analyst=' + encodeURIComponent(CURRENT_ANALYST))
         .then(r => r.json())
         .then(data => {
             const el = document.getElementById('stellar-live-' + ticketId);
@@ -1213,6 +1213,7 @@
         btn.innerHTML = 'Tomando...';
         const payload = {status: 'In Progress'};
         if (userId) payload.assignee = userId;
+        payload.analyst = CURRENT_ANALYST;
         fetch('/api/workspace/stellar/case/' + caseId, {
             method: 'PUT',
             headers: {'Content-Type': 'application/json'},
@@ -1591,7 +1592,7 @@
     }
 
     function fetchStellarDenialCounts(caseId) {
-        fetch('/api/workspace/stellar/case/' + caseId)
+        fetch('/api/workspace/stellar/case/' + caseId + '?analyst=' + encodeURIComponent(CURRENT_ANALYST))
         .then(r => r.json())
         .then(data => {
             if (!data.ok || !data.alerts || !data.alerts.length) return;
@@ -1885,7 +1886,8 @@
                     comment: note,
                     note: '',
                     from: analystEmail,
-                    subject: subject
+                    subject: subject,
+                    analyst: analystEmail
                 });
             } else {
                 fetchUrl = '/api/workspace/ticket/' + currentResolveTicketId + '/resolve';

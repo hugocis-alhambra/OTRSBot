@@ -3,17 +3,27 @@ import logging
 from flask import Blueprint, request, jsonify
 
 from ticket_ops import resolve_ticket
-from services.stellar_client import get_stellar
+from services.stellar_client import get_stellar, get_stellar_lr
 from services.settings_service import _load_settings
 
 stellar_bp = Blueprint("stellar", __name__)
 _logger = logging.getLogger(__name__)
 
+_LR_EMAIL = "luis.ramos@oneseq.es"
+
+
+def _pick_stellar(analyst: str = ""):
+    """Devuelve el cliente Stellar adecuado según el analista."""
+    if analyst == _LR_EMAIL:
+        return get_stellar_lr() or get_stellar()
+    return get_stellar() or get_stellar_lr()
+
 
 @stellar_bp.route("/api/workspace/stellar/case/<case_id>")
 def api_stellar_case(case_id):
     """Devuelve datos del caso Stellar + alertas."""
-    stellar = get_stellar()
+    analyst = request.args.get("analyst", "").strip()
+    stellar = _pick_stellar(analyst)
     if not stellar:
         return jsonify({"error": "Stellar Cyber no configurado"}), 503
     try:
@@ -27,10 +37,12 @@ def api_stellar_case(case_id):
 @stellar_bp.route("/api/workspace/stellar/case/<case_id>", methods=["PUT"])
 def api_stellar_update_case(case_id):
     """Actualiza un caso Stellar (status, assignee, resolution)."""
-    stellar = get_stellar()
+    data_peek = request.get_json(silent=True) or {}
+    analyst = data_peek.get("analyst", "").strip()
+    stellar = _pick_stellar(analyst)
     if not stellar:
         return jsonify({"error": "Stellar Cyber no configurado"}), 503
-    data = request.get_json(silent=True) or {}
+    data = data_peek
     updates = {}
     if "status" in data:
         valid_statuses = {"New", "In Progress", "Resolved", "Cancelled", "Escalated"}
@@ -80,7 +92,8 @@ def api_stellar_resolve_combined():
 
     def _stellar_close():
         t0 = _time.time()
-        stellar = get_stellar()
+        analyst_email = data.get("analyst", "").strip()
+        stellar = _pick_stellar(analyst_email)
         if not stellar:
             return {"stellar_ms": 0}
         updates = {"status": "Resolved", "resolution": resolution}

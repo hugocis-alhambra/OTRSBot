@@ -54,7 +54,14 @@ def _save_daily_state():
         fd, tmp_path = tempfile.mkstemp(suffix=".tmp", dir=dir_name)
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             json.dump(data, f, ensure_ascii=False)
-        os.replace(tmp_path, DAILY_STATE_FILE)
+        try:
+            os.replace(tmp_path, DAILY_STATE_FILE)
+        except OSError:
+            # Bind-mounted files in Docker can't be replaced atomically;
+            # fall back to copying content and removing the temp file.
+            import shutil
+            shutil.copyfile(tmp_path, DAILY_STATE_FILE)
+            os.unlink(tmp_path)
     except Exception:
         _logger.exception("Error guardando daily_state.json")
         if 'tmp_path' in locals() and os.path.exists(tmp_path):

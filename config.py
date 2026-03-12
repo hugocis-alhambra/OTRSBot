@@ -54,3 +54,7 @@ SECRET_KEY = _require_env("SECRET_KEY")
 STELLAR_URL = os.environ.get("STELLAR_URL", "").strip()
 STELLAR_USERNAME = os.environ.get("STELLAR_USERNAME", "").strip()
 STELLAR_API_KEY = os.environ.get("STELLAR_API_KEY", "").strip()
+
+# Stellar Cyber — Luis Ramos
+STELLAR_USERNAME_LR = os.environ.get("STELLAR_USERNAME_LR", "").strip()
+STELLAR_API_KEY_LR = os.environ.get("STELLAR_API_KEY_LR", "").strip()

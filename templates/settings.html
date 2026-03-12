@@ -11,12 +11,12 @@
     <script src="{{ url_for('static', filename='csrf.js') }}"></script>
     <style>
         /* ── Planner Editor ── */
-        .planner-select{background:var(--bg-secondary,#161624);color:var(--text,#e0e0e0);border:1px solid var(--border,#333);border-radius:6px;padding:4px 6px;font-size:0.78rem;font-family:inherit;cursor:pointer;width:100%;max-width:160px;transition:border-color .2s,outline .2s;}
-        .planner-select:hover{border-color:var(--accent,#d4af37);}
-        .planner-select:focus{outline:2px solid var(--accent,#d4af37);outline-offset:1px;border-color:transparent;}
-        .planner-input{background:var(--bg-secondary,#161624);color:var(--text,#e0e0e0);border:1px solid var(--border,#333);border-radius:6px;padding:4px 6px;font-size:0.78rem;font-family:inherit;transition:border-color .2s,outline .2s;}
-        .planner-input:hover{border-color:var(--accent,#d4af37);}
-        .planner-input:focus{outline:2px solid var(--accent,#d4af37);outline-offset:1px;border-color:transparent;}
+        .planner-select{background:var(--bg,#f6f7f6);color:var(--text,#2d2f36);border:1px solid var(--border,#e2e3e5);border-radius:6px;padding:5px 8px;font-size:0.78rem;font-family:inherit;cursor:pointer;width:100%;max-width:170px;transition:border-color .2s,outline .2s;}
+        .planner-select:hover{border-color:var(--accent,#bf8d07);}
+        .planner-select:focus{outline:2px solid var(--accent,#bf8d07);outline-offset:1px;border-color:transparent;}
+        .planner-input{background:var(--bg,#f6f7f6);color:var(--text,#2d2f36);border:1px solid var(--border,#e2e3e5);border-radius:6px;padding:5px 8px;font-size:0.78rem;font-family:inherit;transition:border-color .2s,outline .2s;}
+        .planner-input:hover{border-color:var(--accent,#bf8d07);}
+        .planner-input:focus{outline:2px solid var(--accent,#bf8d07);outline-offset:1px;border-color:transparent;}
 
         /* ── Tribute Modal ── */
         .tribute-overlay{position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:900;opacity:0;pointer-events:none;transition:opacity .3s ease;}

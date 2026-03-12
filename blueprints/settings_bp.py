@@ -427,14 +427,23 @@ def api_delete_template():
 # ── Planner (Excel) CRUD ────────────────────────────────────────────────────
 
 PLANNER_PATH = os.path.join("planner", "planner-2026.xlsx")
-PLANNER_SHEET = "t_planning_data"
+PLANNER_SHEET = "t_planning"
 
-# Column indices in t_planning_data (0-based)
-_PLANNER_COLS = [
-    "date", "dow", "workday", "pto_l1", "pto_l2",
-    "oncall_l1", "oncall_l2", "checklist", "monitoring_am",
-    "otrs", "monitoring_pm", "bubble",
-]
+# 1-indexed column positions inside the t_planning sheet
+_TP_COL = {
+    "date": 1,
+    "dow": 2,
+    "workday": 24,
+    "pto_l1": 25,
+    "pto_l2": 26,
+    "oncall_l1": 27,
+    "oncall_l2": 28,
+    "checklist": 38,
+    "monitoring_am": 39,
+    "otrs": 40,
+    "monitoring_pm": 45,
+    "bubble": 51,
+}
 _PLANNER_LABELS = {
     "oncall_l1": "On Call 24x7 L1",
     "oncall_l2": "On Call 24x7 L2",
@@ -444,7 +453,7 @@ _PLANNER_LABELS = {
     "monitoring_pm": "Monitoring PM",
     "bubble": "Bubble",
 }
-# Editable columns (indices into _PLANNER_COLS)
+# Editable columns
 _EDITABLE = {"oncall_l1", "oncall_l2", "checklist", "monitoring_am", "otrs", "monitoring_pm", "bubble"}
 
 
@@ -456,7 +465,7 @@ def _iso_week_dates(year, week):
 
 
 def _read_planner_week(year, week):
-    """Read planner data for a given ISO week."""
+    """Read planner data for a given ISO week from t_planning."""
     import openpyxl
 
     if not os.path.isfile(PLANNER_PATH):
@@ -469,8 +478,8 @@ def _read_planner_week(year, week):
     date_strs = {d.strftime("%Y-%m-%d") for d in week_dates}
 
     rows = []
-    for row in ws.iter_rows(min_row=2, max_col=12, values_only=True):
-        cell_date = row[0]
+    for excel_row in ws.iter_rows(min_row=2, max_col=max(_TP_COL.values()), values_only=False):
+        cell_date = excel_row[_TP_COL["date"] - 1].value
         if cell_date is None:
             continue
         if isinstance(cell_date, datetime):
@@ -478,19 +487,22 @@ def _read_planner_week(year, week):
         else:
             ds = str(cell_date)[:10]
         if ds in date_strs:
+            def _v(key):
+                val = excel_row[_TP_COL[key] - 1].value
+                return val if val is not None else ""
             rows.append({
                 "date": ds,
-                "dow": row[1] or "",
-                "workday": row[2] if row[2] is not None else "",
-                "pto_l1": row[3] if row[3] is not None else "",
-                "pto_l2": row[4] if row[4] is not None else "",
-                "oncall_l1": row[5] or "",
-                "oncall_l2": row[6] or "",
-                "checklist": row[7] or "",
-                "monitoring_am": row[8] or "",
-                "otrs": row[9] or "",
-                "monitoring_pm": row[10] or "",
-                "bubble": row[11] or "",
+                "dow": _v("dow"),
+                "workday": _v("workday"),
+                "pto_l1": _v("pto_l1"),
+                "pto_l2": _v("pto_l2"),
+                "oncall_l1": _v("oncall_l1"),
+                "oncall_l2": _v("oncall_l2"),
+                "checklist": _v("checklist"),
+                "monitoring_am": _v("monitoring_am"),
+                "otrs": _v("otrs"),
+                "monitoring_pm": _v("monitoring_pm"),
+                "bubble": _v("bubble"),
             })
     wb.close()
 
@@ -538,7 +550,7 @@ def _read_planner_resources():
             resources["oncall_l2"] = sorted(names_24x7)
 
     # Bubble values (static list)
-    resources["bubble"] = ["ALFA", "BETA"]
+    resources["bubble"] = ["ALFA", "BETA", "DUAL"]
 
     wb.close()
     return resources
@@ -586,7 +598,9 @@ def api_update_planner():
     if column not in _EDITABLE:
         return jsonify({"error": f"Columna '{column}' no es editable"}), 400
 
-    col_idx = _PLANNER_COLS.index(column)  # 0-based
+    col_1idx = _TP_COL.get(column)
+    if not col_1idx:
+        return jsonify({"error": f"Columna '{column}' desconocida"}), 400
 
     if not os.path.isfile(PLANNER_PATH):
         return jsonify({"error": "Archivo no encontrado: " + PLANNER_PATH}), 400
@@ -595,8 +609,9 @@ def api_update_planner():
     ws = wb[PLANNER_SHEET]
 
     found = False
-    for row_num, row in enumerate(ws.iter_rows(min_row=2, max_col=12), start=2):
-        cell_date = row[0].value
+    date_col = _TP_COL["date"]
+    for row_num in range(2, ws.max_row + 1):
+        cell_date = ws.cell(row=row_num, column=date_col).value
         if cell_date is None:
             continue
         if isinstance(cell_date, datetime):
@@ -604,7 +619,7 @@ def api_update_planner():
         else:
             ds = str(cell_date)[:10]
         if ds == date_str:
-            ws.cell(row=row_num, column=col_idx + 1, value=value if value else None)
+            ws.cell(row=row_num, column=col_1idx, value=value if value else None)
             found = True
             break
 
